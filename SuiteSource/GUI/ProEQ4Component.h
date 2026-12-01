@@ -77,6 +77,16 @@ public:
         pullAndSmoothFft(proc.getPreEqFifo(), smoothedPreDb);
         pullAndSmoothFft(proc.getPostEqFifo(), smoothedPostDb);
 
+        auto& apvts = proc.getAPVTS();
+        const bool lcOn = apvts.getRawParameterValue("eq0_en")->load() > 0.5f;
+        const float lcF = apvts.getRawParameterValue("eq0_freq")->load();
+        const float kLcTargets[5] = { 0.0f, 60.0f, 80.0f, 100.0f, 120.0f };
+        for (int i = 0; i < 5; ++i)
+        {
+            const bool active = (i == 0) ? !lcOn : (lcOn && std::abs(lcF - kLcTargets[i]) < 4.5f);
+            quickLcBtns[static_cast<size_t>(i)].setToggleState(active, juce::dontSendNotification);
+        }
+
         for (int b = 0; b < 6; ++b)
             bandSelBtns[static_cast<size_t>(b)].setToggleState(b == selectedBand, juce::dontSendNotification);
 
@@ -215,8 +225,11 @@ public:
         drawFftTrace(g, smoothedPreDb,  juce::Colour(0x447b889e), juce::Colour(0x107b889e));
         drawFftTrace(g, smoothedPostDb, juce::Colour(0x9948c9b0), juce::Colour(0x2648c9b0));
 
-        // 3. Evaluate Static & Live Dynamic EQ Response Curves!
-        const auto eqP = proc.buildCurrentProEqParams(1.0f);
+        // 3. Evaluate Static & Live Dynamic EQ Response Curves (synced live with Cleanup Macro!)
+        const float macCleanRaw = proc.getAPVTS().getRawParameterValue("mac_cleanup")->load();
+        const float macCleanScale = (macCleanRaw <= 50.0f) ? (macCleanRaw / 50.0f)
+                                                           : (1.0f + ((macCleanRaw - 50.0f) / 50.0f) * 0.80f);
+        const auto eqP = proc.buildCurrentProEqParams(macCleanScale);
         const int numPts = static_cast<int>(graphArea.getWidth() / 2.5f);
         juce::Path staticCurve, dynCurve, dynFill;
 

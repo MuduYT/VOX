@@ -422,7 +422,7 @@ void ApexVocalSuiteProcessor::prepareToPlay(double sampleRate, int samplesPerBlo
 
     juce::dsp::ProcessSpec spec { hostSampleRate, static_cast<juce::uint32>(maxBlockSize), static_cast<juce::uint32>(numCh) };
     dryDelayLine.prepare(spec);
-    dryDelayLine.setMaximumDelayInSamples(512);
+    dryDelayLine.setMaximumDelayInSamples(2048);
 
     dryBuffer.setSize(2, maxBlockSize);
     parallelWetBus.setSize(2, maxBlockSize);
@@ -440,17 +440,17 @@ void ApexVocalSuiteProcessor::prepareToPlay(double sampleRate, int samplesPerBlo
     updateOversamplingLatency(static_cast<int>(apvts.getRawParameterValue("oversampling")->load()));
 }
 
-void ApexVocalSuiteProcessor::prepareChainForRate(double effectiveRate)
+void ApexVocalSuiteProcessor::prepareChainForRate(double effectiveRate, bool enableDeEsserLookahead)
 {
     noiseGate.prepare(effectiveRate);
     proEq.prepare(effectiveRate);
     multiPreamp.prepare(effectiveRate);
-    deEsser1.prepare(effectiveRate, true);
+    deEsser1.prepare(effectiveRate, true, enableDeEsserLookahead);
     fet1176.prepare(effectiveRate);
     slowComp.prepare(effectiveRate);
     pultecMEQ5.prepare(effectiveRate);
     pultecEQP1A.prepare(effectiveRate);
-    deEsser2.prepare(effectiveRate, false);
+    deEsser2.prepare(effectiveRate, false, enableDeEsserLookahead);
 }
 
 void ApexVocalSuiteProcessor::updateOversamplingLatency(int osIndex)
@@ -465,10 +465,16 @@ void ApexVocalSuiteProcessor::updateOversamplingLatency(int osIndex)
     if (osIndex == 1 && oversampler2x != nullptr) { mult = 2.0; oversampler2x->reset(); latF = oversampler2x->getLatencyInSamples(); }
     else if (osIndex == 2 && oversampler4x != nullptr) { mult = 4.0; oversampler4x->reset(); latF = oversampler4x->getLatencyInSamples(); }
 
-    prepareChainForRate(hostSampleRate * mult);
-    currentLatencySamples = static_cast<int>(std::round(latF));
+    // 1x = Zero Latency for live vocal tracking; 2x/4x = Full Lookahead De-Essers for Mixing/Mastering!
+    const bool useLookahead = (osIndex > 0);
+    prepareChainForRate(hostSampleRate * mult, useLookahead);
+
+    const float deEssLatHost = static_cast<float>(deEsser1.getLatencySamples() + deEsser2.getLatencySamples()) / static_cast<float>(mult);
+    const float totalLatF = latF + deEssLatHost;
+
+    currentLatencySamples = static_cast<int>(std::round(totalLatF));
     dryDelayLine.reset();
-    dryDelayLine.setDelay(latF);
+    dryDelayLine.setDelay(totalLatF);
     setLatencySamples(currentLatencySamples);
 }
 
@@ -513,7 +519,7 @@ apexdsp::DynamicProEQ::Params ApexVocalSuiteProcessor::buildCurrentProEqParams(f
     return eqP;
 }
 
-void ApexVocalSuiteProcessor::runCoreInsertChain(float* const* channelPtrs, int numChannels, int numSamples, bool pushFft)
+void ApexVocalSuiteProcessor::runCoreInsertChain(float* const* channelPtrs, int numChannels, int numSamples, int fftDecimStep)
 {
     // Map 50% -> 1.0x neutral, 0% -> 0.0x, 100% -> 1.8x
     auto macroMul = [this](const char* id) noexcept -> float
@@ -537,15 +543,15 @@ void ApexVocalSuiteProcessor::runCoreInsertChain(float* const* channelPtrs, int 
     gateP.releaseMs   = apvts.getRawParameterValue("gate_rel")->load();
     noiseGate.process(channelPtrs, numChannels, numSamples, gateP);
 
-    if (pushFft)
-        preEqFifo.pushSamples(channelPtrs[0], numChannels > 1 ? channelPtrs[1] : nullptr, numSamples);
+    if (fftDecimStep > 0)
+        preEqFifo.pushSamples(channelPtrs[0], numChannels > 1 ? channelPtrs[1] : nullptr, numSamples, fftDecimStep);
 
     // 2. Graphical 6-Band Dynamic Pro-EQ 4
     const auto eqP = buildCurrentProEqParams(mClean);
     proEq.process(channelPtrs, numChannels, numSamples, eqP);
 
-    if (pushFft)
-        postEqFifo.pushSamples(channelPtrs[0], numChannels > 1 ? channelPtrs[1] : nullptr, numSamples);
+    if (fftDecimStep > 0)
+        postEqFifo.pushSamples(channelPtrs[0], numChannels > 1 ? channelPtrs[1] : nullptr, numSamples, fftDecimStep);
 
     // 3. 4-Circuit Vintage Preamp
     apexdsp::MultiPreamp::Params preP;
@@ -650,16 +656,31 @@ void ApexVocalSuiteProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
         buffer.clear(i, 0, buffer.getNumSamples());
 
     const int numChannels = std::min(buffer.getNumChannels(), 2);
-    const int numSamples = buffer.getNumSamples();
-    if (numChannels <= 0 || numSamples <= 0)
+    const int totalSamples = buffer.getNumSamples();
+    if (numChannels <= 0 || totalSamples <= 0)
         return;
 
     updateOversamplingLatency(static_cast<int>(apvts.getRawParameterValue("oversampling")->load()));
 
-    if (dryBuffer.getNumSamples() < numSamples)
-        dryBuffer.setSize(2, numSamples, false, false, true);
-    if (parallelWetBus.getNumSamples() < numSamples)
-        parallelWetBus.setSize(2, numSamples, false, false, true);
+    // Real-time safe sub-block chunking: handles variable FL Studio block sizes > maxBlockSize with ZERO heap allocations!
+    const int chunkMax = std::max(1, maxBlockSize);
+    int offset = 0;
+    while (offset < totalSamples)
+    {
+        const int chunkLen = std::min(chunkMax, totalSamples - offset);
+        float* ptrs[2] = {
+            buffer.getWritePointer(0) + offset,
+            numChannels > 1 ? (buffer.getWritePointer(1) + offset) : nullptr
+        };
+        juce::AudioBuffer<float> subView(ptrs, numChannels, chunkLen);
+        processSingleChunk(subView, numChannels);
+        offset += chunkLen;
+    }
+}
+
+void ApexVocalSuiteProcessor::processSingleChunk(juce::AudioBuffer<float>& buffer, int numChannels)
+{
+    const int numSamples = buffer.getNumSamples();
 
     // Feed raw input to Auto-Vocal-Analyzer when active
     if (autoAnalyzer.isAnalyzing())
@@ -710,40 +731,28 @@ void ApexVocalSuiteProcessor::processBlock(juce::AudioBuffer<float>& buffer, juc
             buffer.getWritePointer(ch)[i] *= g;
     }
 
-    // Run Core Analog Insert Chain (1x, 2x, or 4x Oversampled)
+    // Run Core Analog Insert Chain (1x, 2x, or 4x Oversampled) with true Pre/Post Pro-EQ FFT Decimation!
     juce::dsp::AudioBlock<float> mainBlock(buffer);
     auto activeBlock = mainBlock.getSubsetChannelBlock(0, static_cast<size_t>(numChannels));
 
     if (activeOversamplingIdx == 1 && oversampler2x != nullptr)
     {
-        // Push pre-OS input to Pre-EQ FIFO? Even cleaner: push base-rate inside 1x or downsample:
-        // Actually pushing inside runCoreInsertChain at 2x/4x works too, or we push base-rate before/after!
-        // Pushing inside runCoreInsertChain at 1x or pushing Pre/Post at base rate? Wait: FFT bin frequencies
-        // assume `hostSampleRate`! So if OS is 2x/4x, let's only push inside runCoreInsertChain when OS==0,
-        // and when OS>0 let's push base-rate before OS (approx pre-EQ) & after OS? Wait: even simpler —
-        // decimate by `mult` when pushing to FIFO! Wait: `hostSampleRate * mult` is trivially handled if editor
-        // knows `effectiveFftSampleRate()`, OR decimate every `mult`th sample! Passing `getEffectiveFftRate()`
-        // or decimating every `1<<activeOversamplingIdx` sample in a 3-line loop is 100% exact!
         auto upBlock = oversampler2x->processSamplesUp(activeBlock);
         float* ptrs[2] = { upBlock.getChannelPointer(0), numChannels > 1 ? upBlock.getChannelPointer(1) : nullptr };
-        runCoreInsertChain(ptrs, numChannels, static_cast<int>(upBlock.getNumSamples()), false);
+        runCoreInsertChain(ptrs, numChannels, static_cast<int>(upBlock.getNumSamples()), 2);
         oversampler2x->processSamplesDown(activeBlock);
-        postEqFifo.pushSamples(buffer.getReadPointer(0), numChannels > 1 ? buffer.getReadPointer(1) : nullptr, numSamples);
-        preEqFifo.pushSamples(dryBuffer.getReadPointer(0), numChannels > 1 ? dryBuffer.getReadPointer(1) : nullptr, numSamples);
     }
     else if (activeOversamplingIdx == 2 && oversampler4x != nullptr)
     {
         auto upBlock = oversampler4x->processSamplesUp(activeBlock);
         float* ptrs[2] = { upBlock.getChannelPointer(0), numChannels > 1 ? upBlock.getChannelPointer(1) : nullptr };
-        runCoreInsertChain(ptrs, numChannels, static_cast<int>(upBlock.getNumSamples()), false);
+        runCoreInsertChain(ptrs, numChannels, static_cast<int>(upBlock.getNumSamples()), 4);
         oversampler4x->processSamplesDown(activeBlock);
-        postEqFifo.pushSamples(buffer.getReadPointer(0), numChannels > 1 ? buffer.getReadPointer(1) : nullptr, numSamples);
-        preEqFifo.pushSamples(dryBuffer.getReadPointer(0), numChannels > 1 ? dryBuffer.getReadPointer(1) : nullptr, numSamples);
     }
     else
     {
         float* ptrs[2] = { buffer.getWritePointer(0), numChannels > 1 ? buffer.getWritePointer(1) : nullptr };
-        runCoreInsertChain(ptrs, numChannels, numSamples, true);
+        runCoreInsertChain(ptrs, numChannels, numSamples, 1);
     }
 
     const bool soloActive = (!(apvts.getRawParameterValue("ds1_bypass")->load() > 0.5f) && apvts.getRawParameterValue("ds1_listen")->load() > 0.5f)
@@ -898,6 +907,11 @@ void ApexVocalSuiteProcessor::setCurrentProgram(int index)
             if (auto* p = apvts.getParameter(id))
                 p->setValueNotifyingHost(p->convertTo0to1(val));
     }
+
+    // Always ensure S-Listen solo buttons are cleared when changing presets
+    for (const char* listenId : { "ds1_listen", "ds2_listen" })
+        if (auto* p = apvts.getParameter(listenId))
+            p->setValueNotifyingHost(0.0f);
 
     lastInputGainDb = apvts.getRawParameterValue("in_gain")->load();
     isUpdatingLinkedGain.store(false, std::memory_order_relaxed);

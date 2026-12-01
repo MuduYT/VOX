@@ -83,9 +83,10 @@ public:
 
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
-    void prepareChainForRate(double effectiveRate);
+    void prepareChainForRate(double effectiveRate, bool enableDeEsserLookahead);
     void updateOversamplingLatency(int osIndex);
-    void runCoreInsertChain(float* const* channelPtrs, int numChannels, int numSamples, bool pushFft);
+    void runCoreInsertChain(float* const* channelPtrs, int numChannels, int numSamples, int fftDecimStep);
+    void processSingleChunk(juce::AudioBuffer<float>& chunkBuffer, int numChannels);
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -113,7 +114,7 @@ private:
 
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler2x;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler4x;
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> dryDelayLine { 512 };
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> dryDelayLine { 2048 };
 
     double hostSampleRate = 48000.0;
     int maxBlockSize = 512;

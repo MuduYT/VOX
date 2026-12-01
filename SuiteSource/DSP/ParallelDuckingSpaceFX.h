@@ -160,6 +160,7 @@ public:
         hallHp.makeHighPass(sampleRate, p.hallLowCutHz, 0.707);
         hallLp.makeLowPass(sampleRate, 8800.0, 0.707);
         shimmerBp.makeBandPass(sampleRate, 3200.0, 0.8);
+        duckSidechainHp.makeHighPass(sampleRate, 140.0, 0.707);
 
         // Reverb feedback & damping parameters
         const bool isGatedRev = (p.revType == 1);
@@ -185,7 +186,7 @@ public:
             const float inL = dryL[i];
             const float inR = (dryR != nullptr) ? dryR[i] : inL;
             const float mono = 0.5f * (inL + inR);
-            const float absVox = std::abs(mono);
+            const float absVox = std::abs(duckSidechainHp.processSample(0, mono));
 
             // Track Dry Lead Vocal envelope for automatic Sidechain Ducking!
             if (absVox > voxDuckEnv)
@@ -239,6 +240,13 @@ public:
                 const float duckGain = voxdsp::dbToLinF(-dlyDuckDb);
                 wetAccumL[i] += tapL * duckGain * effDlySend;
                 wetAccumR[i] += tapR * duckGain * effDlySend;
+            }
+            else
+            {
+                // Flush delay ring silently while bypassed so stale echoes never blast on re-enable
+                dlyBufL[static_cast<size_t>(dlyWritePos)] = 0.0f;
+                dlyBufR[static_cast<size_t>(dlyWritePos)] = 0.0f;
+                dlyWritePos = (dlyWritePos + 1) % maxDlySamples;
             }
 
             // ==================== 2. PLATE & 80s GATED REVERB ====================
@@ -402,7 +410,7 @@ private:
     ReverbChannelTank revTankL, revTankR;
     ReverbChannelTank hallTankL, hallTankR;
 
-    voxdsp::BiquadFilter dlyHp, dlyLp, revHp, hallHp, hallLp, shimmerBp;
+    voxdsp::BiquadFilter dlyHp, dlyLp, revHp, hallHp, hallLp, shimmerBp, duckSidechainHp;
     std::atomic<float> meterDlyDuckDb { 0.0f };
     std::atomic<float> meterRevDuckDb { 0.0f };
     std::atomic<float> meterHallDuckDb { 0.0f };

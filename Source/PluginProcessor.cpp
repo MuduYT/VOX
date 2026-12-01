@@ -392,8 +392,8 @@ void Vox76660AudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     spec.numChannels = static_cast<juce::uint32>(numCh);
 
     dryDelayLine.prepare(spec);
-    dryDelayLine.setMaximumDelayInSamples(512);
-    dryBuffer.setSize(static_cast<int>(numCh), maxBlockSize);
+    dryDelayLine.setMaximumDelayInSamples(2048);
+    dryBuffer.setSize(2, maxBlockSize);
 
     smoothedInGain.reset(hostSampleRate, 0.015);
     smoothedOutGain.reset(hostSampleRate, 0.015);
@@ -404,16 +404,16 @@ void Vox76660AudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     updateOversamplingLatency(osIdx);
 }
 
-void Vox76660AudioProcessor::prepareChainForRate(double effectiveRate)
+void Vox76660AudioProcessor::prepareChainForRate(double effectiveRate, bool enableDeEsserLookahead)
 {
     cleanupEQ.prepare(effectiveRate);
     vocalPreamp.prepare(effectiveRate);
-    deEsser1.prepare(effectiveRate, true);
+    deEsser1.prepare(effectiveRate, true, enableDeEsserLookahead);
     fet1176.prepare(effectiveRate);
     fairchild660.prepare(effectiveRate);
     pultecMEQ5.prepare(effectiveRate);
     pultecEQP1A.prepare(effectiveRate);
-    deEsser2.prepare(effectiveRate, false);
+    deEsser2.prepare(effectiveRate, false, enableDeEsserLookahead);
 }
 
 void Vox76660AudioProcessor::updateOversamplingLatency(int osIndex)
@@ -439,11 +439,15 @@ void Vox76660AudioProcessor::updateOversamplingLatency(int osIndex)
         latencyF = oversampler4x->getLatencyInSamples();
     }
 
-    prepareChainForRate(hostSampleRate * mult);
+    const bool useLookahead = (osIndex > 0);
+    prepareChainForRate(hostSampleRate * mult, useLookahead);
 
-    currentLatencySamples = static_cast<int>(std::round(latencyF));
+    const float deEssLatHost = static_cast<float>(deEsser1.getLatencySamples() + deEsser2.getLatencySamples()) / static_cast<float>(mult);
+    const float totalLatF = latencyF + deEssLatHost;
+
+    currentLatencySamples = static_cast<int>(std::round(totalLatF));
     dryDelayLine.reset();
-    dryDelayLine.setDelay(latencyF);
+    dryDelayLine.setDelay(totalLatF);
     setLatencySamples(currentLatencySamples);
 }
 
@@ -576,16 +580,33 @@ void Vox76660AudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         buffer.clear(i, 0, buffer.getNumSamples());
 
     const int numChannels = std::min(buffer.getNumChannels(), 2);
-    const int numSamples = buffer.getNumSamples();
-    if (numChannels <= 0 || numSamples <= 0)
+    const int totalSamples = buffer.getNumSamples();
+    if (numChannels <= 0 || totalSamples <= 0)
         return;
 
     // Check Oversampling setting
     const int osIdx = static_cast<int>(apvts.getRawParameterValue("oversampling")->load());
     updateOversamplingLatency(osIdx);
 
-    if (dryBuffer.getNumSamples() < numSamples || dryBuffer.getNumChannels() < numChannels)
-        dryBuffer.setSize(numChannels, numSamples, false, false, true);
+    // Real-time safe sub-block chunking for variable FL Studio buffer sizes!
+    const int chunkMax = std::max(1, maxBlockSize);
+    int offset = 0;
+    while (offset < totalSamples)
+    {
+        const int chunkLen = std::min(chunkMax, totalSamples - offset);
+        float* ptrs[2] = {
+            buffer.getWritePointer(0) + offset,
+            numChannels > 1 ? (buffer.getWritePointer(1) + offset) : nullptr
+        };
+        juce::AudioBuffer<float> subView(ptrs, numChannels, chunkLen);
+        processSingleChunk(subView, numChannels);
+        offset += chunkLen;
+    }
+}
+
+void Vox76660AudioProcessor::processSingleChunk(juce::AudioBuffer<float>& buffer, int numChannels)
+{
+    const int numSamples = buffer.getNumSamples();
 
     // Capture dry input (with oversampling latency alignment) & measure Input Peak
     float inPeak = 0.0f;

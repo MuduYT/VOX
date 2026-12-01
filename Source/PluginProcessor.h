@@ -63,9 +63,10 @@ public:
 
 private:
     void parameterChanged(const juce::String& parameterID, float newValue) override;
-    void prepareChainForRate(double effectiveRate);
+    void prepareChainForRate(double effectiveRate, bool enableDeEsserLookahead);
     void updateOversamplingLatency(int osIndex);
     void runVocalChain(float* const* channelPtrs, int numChannels, int numSamples);
+    void processSingleChunk(juce::AudioBuffer<float>& chunkBuffer, int numChannels);
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -82,7 +83,7 @@ private:
     // Oversampling (0 = 1x Zero-Latency, 1 = 2x, 2 = 4x)
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler2x;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler4x;
-    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> dryDelayLine { 512 };
+    juce::dsp::DelayLine<float, juce::dsp::DelayLineInterpolationTypes::Linear> dryDelayLine { 2048 };
     juce::AudioBuffer<float> dryBuffer;
 
     double hostSampleRate = 48000.0;

@@ -50,6 +50,7 @@ public:
         sampleRate = std::max(newSampleRate, 8000.0);
         dynAttCoeff = static_cast<float>(std::exp(-1.0 / (0.0045 * sampleRate)));
         dynRelCoeff = static_cast<float>(std::exp(-1.0 / (0.0750 * sampleRate)));
+        dynSmoothCoeff = static_cast<float>(std::exp(-1.0 / (0.0015 * sampleRate)));
         reset();
     }
 
@@ -63,6 +64,9 @@ public:
             st.env = 0.0f;
             st.curDynDb = 0.0f;
             st.appliedGainDb = -999.0f;
+            st.appliedFreq = -1.0f;
+            st.appliedQ = -1.0f;
+            st.appliedShape = -1;
         }
         for (auto& m : meterBandDynDb)
             m.store(0.0f, std::memory_order_relaxed);
@@ -148,15 +152,22 @@ public:
                         targetDynDb = bp.dynRangeDb * ratioNorm;
                     }
 
-                    st.curDynDb = 0.90f * st.curDynDb + 0.10f * targetDynDb;
+                    st.curDynDb = dynSmoothCoeff * st.curDynDb + (1.0f - dynSmoothCoeff) * targetDynDb;
                     if ( std::abs(st.curDynDb) > std::abs(maxAbsDyn[static_cast<size_t>(b)]) )
                         maxAbsDyn[static_cast<size_t>(b)] = st.curDynDb;
 
                     const float totalGainDb = bp.gainDb + st.curDynDb;
-                    if (doCoeffRefresh && std::abs(totalGainDb - st.appliedGainDb) > 0.025f)
+                    const bool paramsChanged = (std::abs(totalGainDb - st.appliedGainDb) > 0.025f)
+                                            || (std::abs(bp.freqHz - st.appliedFreq) > 0.5f)
+                                            || (std::abs(bp.q - st.appliedQ) > 0.01f)
+                                            || (static_cast<int>(bp.shape) != st.appliedShape);
+                    if (doCoeffRefresh && paramsChanged)
                     {
                         configureSingleFilter(st.cascade[0], bp.shape, bp.freqHz, bp.q, totalGainDb);
                         st.appliedGainDb = totalGainDb;
+                        st.appliedFreq   = bp.freqHz;
+                        st.appliedQ      = bp.q;
+                        st.appliedShape  = static_cast<int>(bp.shape);
                     }
                 }
 
@@ -280,6 +291,9 @@ private:
         float env = 0.0f;
         float curDynDb = 0.0f;
         float appliedGainDb = -999.0f;
+        float appliedFreq = -1.0f;
+        float appliedQ = -1.0f;
+        int appliedShape = -1;
     };
 
     void configureCutCascade(BandState& st, const BandParams& bp) noexcept
@@ -320,6 +334,7 @@ private:
     double sampleRate = 48000.0;
     float dynAttCoeff = 0.98f;
     float dynRelCoeff = 0.999f;
+    float dynSmoothCoeff = 0.95f;
     int updateTick = 0;
     std::array<BandState, kNumBands> states;
     std::array<std::atomic<float>, kNumBands> meterBandDynDb {};

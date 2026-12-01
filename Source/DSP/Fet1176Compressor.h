@@ -40,7 +40,7 @@ public:
         scHpf.reset();
         bluePresenceEq.reset();
         dcBlocker.reset();
-        fastEnvDb = -96.0f;
+        fastEnvDb = 0.0f;
         slowProgramEnvDb = 0.0f;
         vuGrDb = 0.0f;
         smoothedInLin = 1.0f;

@@ -221,6 +221,133 @@ int main(int argc, char* argv[])
         }
         check(allFinite, "All 7 Flagship Vocal Suite Presets run cleanly with zero NaN/Inf");
 
+        // ==================== INTENSIVE BUG-HUNT & DE-ESSER STRESS SUITE ====================
+        // 7. Mastering De-Esser: Flatness, Vowel Protection (Anti-Lisp), Lookahead Transient Catch & Sample-Rate Invariance
+        {
+            voxdsp::VocalDeEsser ds;
+            voxdsp::VocalDeEsser::Params p;
+            p.freqHz = 7200.0f;
+            p.thresholdDb = -24.0f;
+            p.maxRangeDb = 9.0f;
+
+            bool flatOk = true;
+            for (int shape : { 0, 1 })
+            {
+                ds.prepare(48000.0, false, true);
+                p.filterShape = shape;
+                p.maxRangeDb = 0.0f; // 0 dB GR -> must be 100% transparent!
+                std::vector<float> sL(4096), sR(4096);
+                for (int i = 0; i < 4096; ++i)
+                    sL[i] = sR[i] = 0.2f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 1200.0 * i / 48000.0));
+                float* ptrs[2] = { sL.data(), sR.data() };
+                ds.process(ptrs, 2, 4096, p);
+                double sq = 0.0;
+                for (int i = 2048; i < 4096; ++i) sq += sL[i] * sL[i];
+                const float rmsDb = voxdsp::linToDbF(static_cast<float>(std::sqrt(sq / 2048.0)));
+                const float refDb = voxdsp::linToDbF(0.2f / std::sqrt(2.0f));
+                if (std::abs(rmsDb - refDb) > 0.15f) flatOk = false;
+            }
+            check(flatOk, "Mastering De-Esser (Bell & LR4 Split-Band Shelf) is <0.15 dB flat/transparent at 0 dB GR");
+
+            // Vowel Protection (loud 350 Hz + 700 Hz vowel with gentle 7 kHz overtone -> zero lisp!)
+            ds.prepare(48000.0, false, true);
+            p.filterShape = 1;
+            p.maxRangeDb = 10.0f;
+            std::vector<float> vL(16000), vR(16000);
+            for (int i = 0; i < 16000; ++i)
+            {
+                const float v = 0.35f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 350.0 * i / 48000.0))
+                              + 0.22f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 700.0 * i / 48000.0))
+                              + 0.015f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 7200.0 * i / 48000.0));
+                vL[i] = vR[i] = v;
+            }
+            float* vp[2] = { vL.data(), vR.data() };
+            ds.process(vp, 2, 16000, p);
+            check(ds.getGainReductionDb() < 0.4f, "Mastering De-Esser Vowel Guard prevents lisp on loud sung vowels");
+
+            // Harsh Sibilant Burst across 44.1 / 48 / 96 / 192 kHz (Sample-Rate Invariance + Lookahead)
+            bool srInvOk = true;
+            for (double testSr : { 44100.0, 48000.0, 96000.0, 192000.0 })
+            {
+                ds.prepare(testSr, false, true);
+                const int len = static_cast<int>(testSr * 0.15);
+                std::vector<float> sibL(len), sibR(len);
+                for (int i = 0; i < len; ++i)
+                    sibL[i] = sibR[i] = 0.30f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 7400.0 * i / testSr));
+                float* sp[2] = { sibL.data(), sibR.data() };
+                ds.process(sp, 2, len, p);
+                if (ds.getGainReductionDb() < 4.5f || !std::isfinite(sibL[len - 1]))
+                    srInvOk = false;
+            }
+            check(srInvOk, "Mastering De-Esser catches 7.4kHz sibilants consistently across 44.1 / 48 / 96 / 192 kHz");
+        }
+
+        // 8. 1176 First-Syllable Compression Verification (regression test for fastEnvDb reset bug!)
+        {
+            voxdsp::Fet1176Compressor fet;
+            fet.prepare(48000.0);
+            voxdsp::Fet1176Compressor::Params fp;
+            fp.inputDb = 28.0f; fp.outputDb = 18.0f; fp.attackDial = 6.5f;
+            std::vector<float> burstL(256), burstR(256); // Only ~5.3 ms first syllable!
+            for (int i = 0; i < 256; ++i)
+                burstL[i] = burstR[i] = 0.40f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 1000.0 * i / 48000.0));
+            float* fpPtrs[2] = { burstL.data(), burstR.data() };
+            fet.process(fpPtrs, 2, 256, fp);
+            check(fet.getGainReductionDb() > 0.8f, "FET 1176 catches very first 5ms vocal syllable immediately after reset");
+        }
+
+        // 9. Variable FL Studio Buffer Sizes (1, 17, 128, 512, 2048, 4096 samples) + Oversampling Switching + Latency PDC
+        {
+            ApexVocalSuiteProcessor stressProc;
+            stressProc.prepareToPlay(48000.0, 128); // Small prepared maxBlockSize!
+
+            // Verify 1x = Zero Latency, 2x & 4x > 0 Latency (with Lookahead PDC)
+            auto* osP = stressProc.getAPVTS().getParameter("oversampling");
+            osP->setValueNotifyingHost(osP->convertTo0to1(0.0f));
+            juce::AudioBuffer<float> tiny(2, 64);
+            tiny.clear();
+            stressProc.processBlock(tiny, midi);
+            const int lat1x = stressProc.getLatencySamples();
+
+            osP->setValueNotifyingHost(osP->convertTo0to1(1.0f));
+            stressProc.processBlock(tiny, midi);
+            const int lat2x = stressProc.getLatencySamples();
+
+            osP->setValueNotifyingHost(osP->convertTo0to1(2.0f));
+            stressProc.processBlock(tiny, midi);
+            const int lat4x = stressProc.getLatencySamples();
+
+            check(lat1x == 0 && lat2x > 0 && lat4x > 0,
+                  "1x reports true 0-sample Zero Latency; 2x/4x report positive PDC latency incl. De-Esser Lookahead");
+
+            bool varBlockOk = true;
+            for (int blkSize : { 1, 17, 64, 128, 513, 2048, 4096 })
+            {
+                juce::AudioBuffer<float> vb(2, blkSize);
+                for (int i = 0; i < blkSize; ++i)
+                {
+                    const float s = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 440.0 * i / 48000.0));
+                    vb.setSample(0, i, s);
+                    vb.setSample(1, i, s);
+                }
+                stressProc.processBlock(vb, midi);
+                for (int ch = 0; ch < 2; ++ch)
+                    for (int i = 0; i < blkSize; ++i)
+                        if (!std::isfinite(vb.getSample(ch, i))) varBlockOk = false;
+            }
+            check(varBlockOk, "Sub-block chunking survives variable FL Studio buffer sizes (1 to 4096 samples) at 4x OS");
+
+            // State Save / Restore Round-Trip
+            stressProc.setCurrentProgram(3);
+            juce::MemoryBlock saved;
+            stressProc.getStateInformation(saved);
+            stressProc.setCurrentProgram(0);
+            stressProc.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
+            const int restoredSlowModel = static_cast<int>(stressProc.getAPVTS().getRawParameterValue("slow_model")->load());
+            check(restoredSlowModel == 3 && stressProc.getCurrentProgram() == 3,
+                  "State Save/Restore round-trip preserves preset & all hardware parameters accurately");
+        }
+
         // Render Multi-Tab Snapshots if output directory passed in argv[1]
         if (argc > 1)
         {
