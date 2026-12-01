@@ -1,0 +1,21 @@
+# Build & compiled binaries
+build/
+Release_VST3/
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.exe
+*.dll
+*.vst3
+
+# Third-party JUCE framework (fetch via: git clone --depth 1 --branch 8.0.6 https://github.com/juce-framework/JUCE.git external/JUCE)
+external/JUCE/
+
+# IDE & OS
+.vs/
+.vscode/
+CMakeUserPresets.json
+.DS_Store
+Thumbs.db
