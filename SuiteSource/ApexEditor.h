@@ -7,6 +7,8 @@
 #include "../Source/GUI/AnalogVUMeter.h"
 #include "GUI/ProEQ4Component.h"
 #include "GUI/MultibandCompComponent.h"
+#include "GUI/DeEsserScopeComponent.h"
+#include "GUI/ModulePresetMenuButton.h"
 #include "../PitchProSource/GUI/PitchProComponent.h"
 
 class ApexVocalSuiteEditor : public juce::AudioProcessorEditor,
@@ -120,6 +122,12 @@ private:
     std::array<KnobCtrl, 6> macroKnobs;
     juce::TextButton resetMacrosBtn { "RESET MACROS (50%)" };
 
+    // Per-module preset menus: each one writes only its own module's parameters.
+    apexgui::ModulePresetMenuButton eqPresetBtn, ds1PresetBtn, prePresetBtn, fetPresetBtn,
+                                     slowPresetBtn, mbPresetBtn, ds2PresetBtn, airPresetBtn,
+                                     dblPresetBtn, chrPresetBtn, dlyPresetBtn, revPresetBtn,
+                                     hallPresetBtn;
+
     // ==================== TAB 0: VOXCRAFT PITCH PRO ====================
     juce::ToggleButton ptBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ptBypAtt;
@@ -180,6 +188,7 @@ private:
     ChoiceCtrl ds2ShapeChoice;
     KnobCtrl ds2FreqKnob, ds2ThreshKnob, ds2RangeKnob;
     voxgui::CompactLedMeter ds2Meter { voxgui::CompactLedMeter::Mode::GainReduction, "GR" };
+    apexgui::DeEsserScopeComponent ds2Scope;
 
     KnobCtrl airAmtKnob, airFreqKnob;
 

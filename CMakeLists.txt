@@ -71,6 +71,8 @@ target_sources(VoxCraftApexSuite PRIVATE
     SuiteSource/ApexEditor.h
     SuiteSource/GUI/ProEQ4Component.h
     SuiteSource/GUI/MultibandCompComponent.h
+    SuiteSource/GUI/DeEsserScopeComponent.h
+    SuiteSource/GUI/ModulePresetMenuButton.h
     SuiteSource/DSP/VocalNoiseGate.h
     SuiteSource/DSP/SpectrumAnalyzerFIFO.h
     SuiteSource/DSP/DynamicProEQ.h

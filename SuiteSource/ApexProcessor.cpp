@@ -159,7 +159,48 @@ static const SuitePreset kSuitePresets[] =
         }
     },
     {
-        "12. Init / Neutral Studio Suite",
+        "12. Airy Female Pop Lead (610 + Silver Opto)",
+        {
+            { "mac_cleanup", 46.0f }, { "mac_warmth", 52.0f }, { "mac_air", 64.0f }, { "mac_width", 54.0f }, { "mac_space", 55.0f },
+            { "gate_thresh", -50.0f }, { "eq0_freq", 95.0f }, { "eq1_freq", 270.0f }, { "eq1_gain", -2.2f }, { "eq4_freq", 5200.0f }, { "eq4_dyn", -3.0f }, { "eq5_gain", 2.0f },
+            { "pre_model", 1.0f }, { "pre_drive", 5.5f }, { "pre_tone", 0.28f }, { "ds1_freq", 7600.0f }, { "ds1_thresh", -25.0f },
+            { "fet_rev", 2.0f }, { "fet_ratio", 0.0f }, { "fet_input", 20.0f }, { "fet_attack", 5.4f }, { "fet_release", 6.1f },
+            { "slow_model", 2.0f }, { "slow_pr", 4.6f }, { "slow_makeup", 2.0f }, { "mb_depth", 35.0f },
+            { "eqp_hf_freq", 6.0f }, { "eqp_hf_boost", 4.4f }, { "ds2_shape", 0.0f }, { "ds2_freq", 8200.0f }, { "ds2_range", 4.0f },
+            { "dbl_send", 18.0f }, { "chr_send", 10.0f }, { "dly_div", 4.0f }, { "dly_duck", 72.0f }, { "dly_send", 16.0f }, { "hall_send", 18.0f }, { "air_amt", 38.0f }
+        }
+    },
+    {
+        "13. Deep Baritone / Voiceover (V76 + Vari-Mu)",
+        {
+            { "mac_cleanup", 58.0f }, { "mac_warmth", 44.0f }, { "mac_comp", 54.0f }, { "mac_air", 40.0f }, { "mac_width", 20.0f }, { "mac_space", 18.0f },
+            { "gate_thresh", -42.0f }, { "gate_range", 18.0f }, { "eq0_freq", 65.0f }, { "eq1_freq", 235.0f }, { "eq1_gain", -3.0f }, { "eq2_freq", 430.0f }, { "eq2_dyn", -4.5f }, { "eq5_gain", 0.5f },
+            { "pre_model", 2.0f }, { "pre_drive", 4.5f }, { "pre_tone", -0.12f }, { "ds1_freq", 5900.0f }, { "ds1_range", 2.5f },
+            { "fet_rev", 0.0f }, { "fet_ratio", 0.0f }, { "fet_input", 19.5f }, { "slow_model", 0.0f }, { "slow_pr", 4.0f }, { "slow_tc", 3.0f }, { "slow_makeup", 1.4f },
+            { "mb_depth", 38.0f }, { "eqp_lf_freq", 1.0f }, { "eqp_lf_boost", 1.0f }, { "eqp_hf_freq", 4.0f }, { "eqp_hf_boost", 1.5f }, { "ds2_freq", 6200.0f }, { "ds2_range", 2.8f }, { "air_amt", 14.0f }
+        }
+    },
+    {
+        "14. Dry Rap / Forward Trap (512 + CL-1B)",
+        {
+            { "mac_cleanup", 62.0f }, { "mac_warmth", 48.0f }, { "mac_comp", 64.0f }, { "mac_air", 54.0f }, { "mac_width", 25.0f }, { "mac_space", 28.0f },
+            { "gate_thresh", -43.0f }, { "eq0_freq", 100.0f }, { "eq1_freq", 280.0f }, { "eq1_gain", -3.8f }, { "eq2_freq", 650.0f }, { "eq2_dyn", -5.0f }, { "eq4_freq", 3300.0f }, { "eq4_gain", 1.5f },
+            { "pre_model", 3.0f }, { "pre_drive", 7.0f }, { "fet_rev", 1.0f }, { "fet_ratio", 1.0f }, { "fet_input", 23.5f }, { "fet_attack", 4.5f }, { "fet_release", 7.0f },
+            { "slow_model", 5.0f }, { "slow_pr", 5.0f }, { "slow_makeup", 2.0f }, { "mb_depth", 48.0f }, { "dly_div", 2.0f }, { "dly_duck", 78.0f }, { "dly_send", 10.0f }, { "rev_send", 7.0f }, { "air_amt", 28.0f }
+        }
+    },
+    {
+        "15. Intimate Acoustic / R&B (Tube + Gentle OTT)",
+        {
+            { "mac_cleanup", 44.0f }, { "mac_warmth", 60.0f }, { "mac_comp", 42.0f }, { "mac_air", 46.0f }, { "mac_width", 40.0f }, { "mac_space", 62.0f },
+            { "gate_thresh", -52.0f }, { "eq0_freq", 70.0f }, { "eq1_freq", 230.0f }, { "eq1_gain", -1.8f }, { "eq2_dyn", -2.5f },
+            { "pre_model", 1.0f }, { "pre_drive", 7.5f }, { "pre_tone", -0.15f }, { "fet_rev", 2.0f }, { "fet_input", 19.0f }, { "slow_model", 3.0f }, { "slow_pr", 4.8f }, { "slow_tc", 2.0f },
+            { "mb_ott", 1.0f }, { "mb_depth", 20.0f }, { "mb_time", 112.0f }, { "eqp_hf_boost", 2.5f }, { "ds2_shape", 1.0f }, { "ds2_range", 3.5f },
+            { "dbl_send", 12.0f }, { "chr_mode", 2.0f }, { "chr_send", 10.0f }, { "dly_div", 4.0f }, { "dly_duck", 65.0f }, { "dly_send", 14.0f }, { "hall_send", 20.0f }, { "air_amt", 22.0f }
+        }
+    },
+    {
+        "16. Init / Neutral Studio Suite",
         {
             { "gate_range", 0.0f },
             { "eq0_en", 0.0f }, { "eq1_gain", 0.0f }, { "eq1_dyn", 0.0f }, { "eq2_gain", 0.0f }, { "eq2_dyn", 0.0f },
@@ -177,6 +218,240 @@ static const SuitePreset kSuitePresets[] =
 };
 
 constexpr int kNumSuitePresets = static_cast<int>(std::size(kSuitePresets));
+
+// ============================================================================
+// Module-local presets. Each bank writes only its own module's parameter IDs,
+// so a recall never disturbs other modules, macros, I/O or the A/B slots.
+// ============================================================================
+struct ModulePreset
+{
+    const char* name;
+    std::initializer_list<std::pair<const char*, float>> values;
+};
+
+struct ModulePresetBank
+{
+    const char* id;
+    std::initializer_list<ModulePreset> presets;
+};
+
+static const ModulePresetBank kModulePresetBanks[] =
+{
+    {
+        "eq",
+        {
+            { "Vocal Cleanup & De-Box",
+              {
+                  { "eq_bypass", 0.0f },
+                  { "eq0_en", 1.0f }, { "eq0_shape", 0.0f }, { "eq0_slope", 1.0f }, { "eq0_freq", 90.0f }, { "eq0_gain", 0.0f }, { "eq0_q", 0.71f }, { "eq0_dyn", 0.0f }, { "eq0_thresh", -22.0f },
+                  { "eq1_en", 1.0f }, { "eq1_shape", 2.0f }, { "eq1_slope", 1.0f }, { "eq1_freq", 250.0f }, { "eq1_gain", -2.4f }, { "eq1_q", 1.4f }, { "eq1_dyn", -1.5f }, { "eq1_thresh", -24.0f },
+                  { "eq2_en", 1.0f }, { "eq2_shape", 2.0f }, { "eq2_slope", 1.0f }, { "eq2_freq", 520.0f }, { "eq2_gain", -1.2f }, { "eq2_q", 2.0f }, { "eq2_dyn", -3.5f }, { "eq2_thresh", -24.0f },
+                  { "eq3_en", 0.0f }, { "eq3_shape", 2.0f }, { "eq3_slope", 1.0f }, { "eq3_freq", 950.0f }, { "eq3_gain", 0.0f }, { "eq3_q", 1.5f }, { "eq3_dyn", 0.0f }, { "eq3_thresh", -22.0f },
+                  { "eq4_en", 1.0f }, { "eq4_shape", 2.0f }, { "eq4_slope", 1.0f }, { "eq4_freq", 3800.0f }, { "eq4_gain", 0.8f }, { "eq4_q", 1.2f }, { "eq4_dyn", -2.0f }, { "eq4_thresh", -20.0f },
+                  { "eq5_en", 0.0f }, { "eq5_shape", 3.0f }, { "eq5_slope", 1.0f }, { "eq5_freq", 11000.0f }, { "eq5_gain", 0.0f }, { "eq5_q", 0.7f }, { "eq5_dyn", 0.0f }, { "eq5_thresh", -22.0f }
+              } },
+            { "Presence & Air Lift",
+              {
+                  { "eq_bypass", 0.0f },
+                  { "eq0_en", 1.0f }, { "eq0_shape", 0.0f }, { "eq0_slope", 1.0f }, { "eq0_freq", 80.0f }, { "eq0_gain", 0.0f }, { "eq0_q", 0.71f }, { "eq0_dyn", 0.0f }, { "eq0_thresh", -22.0f },
+                  { "eq1_en", 1.0f }, { "eq1_shape", 2.0f }, { "eq1_slope", 1.0f }, { "eq1_freq", 300.0f }, { "eq1_gain", -1.5f }, { "eq1_q", 1.3f }, { "eq1_dyn", -1.0f }, { "eq1_thresh", -24.0f },
+                  { "eq2_en", 1.0f }, { "eq2_shape", 2.0f }, { "eq2_slope", 1.0f }, { "eq2_freq", 600.0f }, { "eq2_gain", -0.5f }, { "eq2_q", 2.0f }, { "eq2_dyn", -2.0f }, { "eq2_thresh", -24.0f },
+                  { "eq3_en", 0.0f }, { "eq3_shape", 2.0f }, { "eq3_slope", 1.0f }, { "eq3_freq", 950.0f }, { "eq3_gain", 0.0f }, { "eq3_q", 1.5f }, { "eq3_dyn", 0.0f }, { "eq3_thresh", -22.0f },
+                  { "eq4_en", 1.0f }, { "eq4_shape", 2.0f }, { "eq4_slope", 1.0f }, { "eq4_freq", 3500.0f }, { "eq4_gain", 1.5f }, { "eq4_q", 1.1f }, { "eq4_dyn", -2.0f }, { "eq4_thresh", -20.0f },
+                  { "eq5_en", 1.0f }, { "eq5_shape", 3.0f }, { "eq5_slope", 1.0f }, { "eq5_freq", 11000.0f }, { "eq5_gain", 2.5f }, { "eq5_q", 0.7f }, { "eq5_dyn", 0.0f }, { "eq5_thresh", -22.0f }
+              } },
+            { "Dynamic Sibilance Tamer",
+              {
+                  { "eq_bypass", 0.0f },
+                  { "eq0_en", 1.0f }, { "eq0_shape", 0.0f }, { "eq0_slope", 1.0f }, { "eq0_freq", 95.0f }, { "eq0_gain", 0.0f }, { "eq0_q", 0.71f }, { "eq0_dyn", 0.0f }, { "eq0_thresh", -22.0f },
+                  { "eq1_en", 1.0f }, { "eq1_shape", 2.0f }, { "eq1_slope", 1.0f }, { "eq1_freq", 260.0f }, { "eq1_gain", -2.0f }, { "eq1_q", 1.4f }, { "eq1_dyn", -1.0f }, { "eq1_thresh", -24.0f },
+                  { "eq2_en", 0.0f }, { "eq2_shape", 2.0f }, { "eq2_slope", 1.0f }, { "eq2_freq", 500.0f }, { "eq2_gain", 0.0f }, { "eq2_q", 2.0f }, { "eq2_dyn", 0.0f }, { "eq2_thresh", -22.0f },
+                  { "eq3_en", 0.0f }, { "eq3_shape", 2.0f }, { "eq3_slope", 1.0f }, { "eq3_freq", 950.0f }, { "eq3_gain", 0.0f }, { "eq3_q", 1.5f }, { "eq3_dyn", 0.0f }, { "eq3_thresh", -22.0f },
+                  { "eq4_en", 1.0f }, { "eq4_shape", 2.0f }, { "eq4_slope", 1.0f }, { "eq4_freq", 4300.0f }, { "eq4_gain", 0.0f }, { "eq4_q", 1.4f }, { "eq4_dyn", -4.0f }, { "eq4_thresh", -26.0f },
+                  { "eq5_en", 1.0f }, { "eq5_shape", 3.0f }, { "eq5_slope", 1.0f }, { "eq5_freq", 9500.0f }, { "eq5_gain", 0.0f }, { "eq5_q", 0.7f }, { "eq5_dyn", -3.0f }, { "eq5_thresh", -26.0f }
+              } },
+            { "Flat / Neutral EQ",
+              {
+                  { "eq_bypass", 0.0f },
+                  { "eq0_en", 0.0f }, { "eq0_shape", 0.0f }, { "eq0_slope", 1.0f }, { "eq0_freq", 90.0f }, { "eq0_gain", 0.0f }, { "eq0_q", 0.71f }, { "eq0_dyn", 0.0f }, { "eq0_thresh", -22.0f },
+                  { "eq1_en", 0.0f }, { "eq1_shape", 2.0f }, { "eq1_slope", 1.0f }, { "eq1_freq", 245.0f }, { "eq1_gain", 0.0f }, { "eq1_q", 1.4f }, { "eq1_dyn", 0.0f }, { "eq1_thresh", -22.0f },
+                  { "eq2_en", 0.0f }, { "eq2_shape", 2.0f }, { "eq2_slope", 1.0f }, { "eq2_freq", 500.0f }, { "eq2_gain", 0.0f }, { "eq2_q", 2.0f }, { "eq2_dyn", 0.0f }, { "eq2_thresh", -22.0f },
+                  { "eq3_en", 0.0f }, { "eq3_shape", 2.0f }, { "eq3_slope", 1.0f }, { "eq3_freq", 950.0f }, { "eq3_gain", 0.0f }, { "eq3_q", 1.5f }, { "eq3_dyn", 0.0f }, { "eq3_thresh", -22.0f },
+                  { "eq4_en", 0.0f }, { "eq4_shape", 2.0f }, { "eq4_slope", 1.0f }, { "eq4_freq", 3800.0f }, { "eq4_gain", 0.0f }, { "eq4_q", 1.2f }, { "eq4_dyn", 0.0f }, { "eq4_thresh", -22.0f },
+                  { "eq5_en", 0.0f }, { "eq5_shape", 3.0f }, { "eq5_slope", 1.0f }, { "eq5_freq", 11000.0f }, { "eq5_gain", 0.0f }, { "eq5_q", 0.7f }, { "eq5_dyn", 0.0f }, { "eq5_thresh", -22.0f }
+              } }
+        }
+    },
+    {
+        "ds1",
+        {
+            { "Gentle Pre-Comp Tame",
+              { { "ds1_bypass", 0.0f }, { "ds1_listen", 0.0f }, { "ds1_freq", 6800.0f }, { "ds1_thresh", -26.0f }, { "ds1_range", 2.5f } } },
+            { "Tight Sibilance",
+              { { "ds1_bypass", 0.0f }, { "ds1_listen", 0.0f }, { "ds1_freq", 7400.0f }, { "ds1_thresh", -30.0f }, { "ds1_range", 4.5f } } },
+            { "Broadcast / Voiceover",
+              { { "ds1_bypass", 0.0f }, { "ds1_listen", 0.0f }, { "ds1_freq", 5900.0f }, { "ds1_thresh", -34.0f }, { "ds1_range", 3.0f } } }
+        }
+    },
+    {
+        "pre",
+        {
+            { "Clean Warm (Brit-73)",
+              { { "pre_bypass", 0.0f }, { "pre_model", 0.0f }, { "pre_drive", 4.0f }, { "pre_tone", 0.20f }, { "pre_trim", 0.0f } } },
+            { "Vocal Drive (610 Tube)",
+              { { "pre_bypass", 0.0f }, { "pre_model", 1.0f }, { "pre_drive", 8.0f }, { "pre_tone", -0.10f }, { "pre_trim", -1.0f } } },
+            { "Gravel (512 Discrete)",
+              { { "pre_bypass", 0.0f }, { "pre_model", 3.0f }, { "pre_drive", 10.0f }, { "pre_tone", 0.35f }, { "pre_trim", -2.0f } } }
+        }
+    },
+    {
+        "fet",
+        {
+            { "FET-76 Black Vocal 4:1",
+              { { "fet_bypass", 0.0f }, { "fet_rev", 0.0f }, { "fet_ratio", 0.0f }, { "fet_input", 21.5f }, { "fet_output", 20.5f }, { "fet_attack", 4.4f }, { "fet_release", 6.6f }, { "fet_schpf", 1.0f }, { "fet_char", 0.0f }, { "fet_mod", 0.0f }, { "fet_mix", 100.0f } } },
+            { "Blue Stripe Bite",
+              { { "fet_bypass", 0.0f }, { "fet_rev", 1.0f }, { "fet_ratio", 1.0f }, { "fet_input", 23.0f }, { "fet_output", 19.0f }, { "fet_attack", 4.0f }, { "fet_release", 6.4f }, { "fet_schpf", 1.0f }, { "fet_char", 1.0f }, { "fet_mod", 0.0f }, { "fet_mix", 100.0f } } },
+            { "Stress-8 NUKE Parallel",
+              { { "fet_bypass", 0.0f }, { "fet_rev", 4.0f }, { "fet_ratio", 4.0f }, { "fet_input", 24.5f }, { "fet_output", 20.0f }, { "fet_attack", 3.6f }, { "fet_release", 6.2f }, { "fet_schpf", 3.0f }, { "fet_char", 2.0f }, { "fet_mod", 1.0f }, { "fet_mix", 45.0f } } },
+            { "Class-A FET III Silk",
+              { { "fet_bypass", 0.0f }, { "fet_rev", 5.0f }, { "fet_ratio", 1.0f }, { "fet_input", 21.5f }, { "fet_output", 21.0f }, { "fet_attack", 4.6f }, { "fet_release", 6.0f }, { "fet_schpf", 0.0f }, { "fet_char", 0.0f }, { "fet_mod", 1.0f }, { "fet_mix", 100.0f } } }
+        }
+    },
+    {
+        "slow",
+        {
+            { "Vari-660 Glue",
+              { { "slow_bypass", 0.0f }, { "slow_model", 0.0f }, { "slow_in", 0.0f }, { "slow_pr", 4.8f }, { "slow_tc", 1.0f }, { "slow_knee", 0.42f }, { "slow_emph", 0.25f }, { "slow_makeup", 2.0f }, { "slow_mix", 100.0f }, { "slow_char", 0.0f }, { "slow_shape", 50.0f }, { "slow_stereo", 0.0f }, { "slow_opt_deep", 0.0f }, { "slow_opt_neg", 0.0f }, { "slow_opt_rel", 0.0f } } },
+            { "Opto-2A Silver Pop",
+              { { "slow_bypass", 0.0f }, { "slow_model", 2.0f }, { "slow_in", 0.0f }, { "slow_pr", 5.0f }, { "slow_tc", 1.0f }, { "slow_knee", 0.25f }, { "slow_emph", 0.25f }, { "slow_makeup", 2.4f }, { "slow_mix", 100.0f }, { "slow_char", 0.0f }, { "slow_shape", 50.0f }, { "slow_stereo", 0.0f }, { "slow_opt_deep", 0.0f }, { "slow_opt_neg", 0.0f }, { "slow_opt_rel", 0.0f } } },
+            { "CL-1B Smooth Level",
+              { { "slow_bypass", 0.0f }, { "slow_model", 5.0f }, { "slow_in", 1.0f }, { "slow_pr", 5.2f }, { "slow_tc", 2.0f }, { "slow_knee", 0.35f }, { "slow_emph", 0.25f }, { "slow_makeup", 2.6f }, { "slow_mix", 100.0f }, { "slow_char", 0.0f }, { "slow_shape", 50.0f }, { "slow_stereo", 0.0f }, { "slow_opt_deep", 0.0f }, { "slow_opt_neg", 0.0f }, { "slow_opt_rel", 0.0f } } },
+            { "Molotok-M Attitude",
+              { { "slow_bypass", 0.0f }, { "slow_model", 10.0f }, { "slow_in", 2.0f }, { "slow_pr", 5.6f }, { "slow_tc", 1.0f }, { "slow_knee", 0.55f }, { "slow_emph", 0.30f }, { "slow_makeup", 3.0f }, { "slow_mix", 100.0f }, { "slow_char", 1.0f }, { "slow_shape", 45.0f }, { "slow_stereo", 2.0f }, { "slow_opt_deep", 1.0f }, { "slow_opt_neg", 0.0f }, { "slow_opt_rel", 0.0f } } }
+        }
+    },
+    {
+        "mb",
+        {
+            { "Vocal Tonal Balance",
+              {
+                  { "mb_bypass", 0.0f }, { "mb_delta", 0.0f }, { "mb_ott", 0.0f }, { "mb_depth", 50.0f }, { "mb_time", 100.0f },
+                  { "mb_link", 85.0f }, { "mb_automk", 1.0f }, { "mb_out", 0.0f }, { "mb_mix", 100.0f },
+                  { "mb_x0", 145.0f }, { "mb_x1", 950.0f }, { "mb_x2", 5200.0f },
+                  { "mb0_en", 1.0f }, { "mb0_solo", 0.0f }, { "mb0_thresh", -23.0f }, { "mb0_ratio", 3.0f }, { "mb0_range", 7.5f }, { "mb0_up", 10.0f }, { "mb0_att", 14.0f }, { "mb0_rel", 160.0f }, { "mb0_gain", 0.0f },
+                  { "mb1_en", 1.0f }, { "mb1_solo", 0.0f }, { "mb1_thresh", -24.0f }, { "mb1_ratio", 3.5f }, { "mb1_range", 8.5f }, { "mb1_up", 5.0f }, { "mb1_att", 10.0f }, { "mb1_rel", 130.0f }, { "mb1_gain", 0.0f },
+                  { "mb2_en", 1.0f }, { "mb2_solo", 0.0f }, { "mb2_thresh", -22.0f }, { "mb2_ratio", 2.8f }, { "mb2_range", 6.5f }, { "mb2_up", 15.0f }, { "mb2_att", 6.0f }, { "mb2_rel", 95.0f }, { "mb2_gain", 0.0f },
+                  { "mb3_en", 1.0f }, { "mb3_solo", 0.0f }, { "mb3_thresh", -25.0f }, { "mb3_ratio", 3.6f }, { "mb3_range", 7.5f }, { "mb3_up", 20.0f }, { "mb3_att", 3.0f }, { "mb3_rel", 70.0f }, { "mb3_gain", 0.0f }
+              } },
+            { "OTT Pop Sheen (28%)",
+              {
+                  { "mb_bypass", 0.0f }, { "mb_delta", 0.0f }, { "mb_ott", 1.0f }, { "mb_depth", 28.0f }, { "mb_time", 105.0f },
+                  { "mb_link", 85.0f }, { "mb_automk", 1.0f }, { "mb_out", 0.0f }, { "mb_mix", 100.0f },
+                  { "mb_x0", 120.0f }, { "mb_x1", 1200.0f }, { "mb_x2", 5800.0f },
+                  { "mb0_en", 1.0f }, { "mb0_solo", 0.0f }, { "mb0_thresh", -23.0f }, { "mb0_ratio", 2.8f }, { "mb0_range", 7.0f }, { "mb0_up", 55.0f }, { "mb0_att", 14.0f }, { "mb0_rel", 160.0f }, { "mb0_gain", 0.0f },
+                  { "mb1_en", 1.0f }, { "mb1_solo", 0.0f }, { "mb1_thresh", -24.0f }, { "mb1_ratio", 3.2f }, { "mb1_range", 8.0f }, { "mb1_up", 40.0f }, { "mb1_att", 10.0f }, { "mb1_rel", 130.0f }, { "mb1_gain", 0.0f },
+                  { "mb2_en", 1.0f }, { "mb2_solo", 0.0f }, { "mb2_thresh", -22.0f }, { "mb2_ratio", 2.8f }, { "mb2_range", 6.5f }, { "mb2_up", 60.0f }, { "mb2_att", 6.0f }, { "mb2_rel", 95.0f }, { "mb2_gain", 0.0f },
+                  { "mb3_en", 1.0f }, { "mb3_solo", 0.0f }, { "mb3_thresh", -25.0f }, { "mb3_ratio", 3.5f }, { "mb3_range", 7.5f }, { "mb3_up", 65.0f }, { "mb3_att", 3.0f }, { "mb3_rel", 70.0f }, { "mb3_gain", 0.0f }
+              } },
+            { "Broadcast Voice Stability",
+              {
+                  { "mb_bypass", 0.0f }, { "mb_delta", 0.0f }, { "mb_ott", 0.0f }, { "mb_depth", 42.0f }, { "mb_time", 118.0f },
+                  { "mb_link", 85.0f }, { "mb_automk", 1.0f }, { "mb_out", 0.0f }, { "mb_mix", 100.0f },
+                  { "mb_x0", 130.0f }, { "mb_x1", 900.0f }, { "mb_x2", 4800.0f },
+                  { "mb0_en", 1.0f }, { "mb0_solo", 0.0f }, { "mb0_thresh", -22.0f }, { "mb0_ratio", 2.5f }, { "mb0_range", 6.0f }, { "mb0_up", 0.0f }, { "mb0_att", 16.0f }, { "mb0_rel", 180.0f }, { "mb0_gain", 0.0f },
+                  { "mb1_en", 1.0f }, { "mb1_solo", 0.0f }, { "mb1_thresh", -23.0f }, { "mb1_ratio", 2.8f }, { "mb1_range", 6.0f }, { "mb1_up", 4.0f }, { "mb1_att", 12.0f }, { "mb1_rel", 150.0f }, { "mb1_gain", 0.0f },
+                  { "mb2_en", 1.0f }, { "mb2_solo", 0.0f }, { "mb2_thresh", -21.0f }, { "mb2_ratio", 2.4f }, { "mb2_range", 5.0f }, { "mb2_up", 6.0f }, { "mb2_att", 8.0f }, { "mb2_rel", 110.0f }, { "mb2_gain", 0.0f },
+                  { "mb3_en", 1.0f }, { "mb3_solo", 0.0f }, { "mb3_thresh", -22.0f }, { "mb3_ratio", 2.5f }, { "mb3_range", 5.0f }, { "mb3_up", 3.0f }, { "mb3_att", 4.0f }, { "mb3_rel", 80.0f }, { "mb3_gain", 0.0f }
+              } }
+        }
+    },
+    {
+        "ds2",
+        {
+            { "Focused Bell 7.6k",
+              { { "ds2_bypass", 0.0f }, { "ds2_listen", 0.0f }, { "ds2_shape", 0.0f }, { "ds2_freq", 7600.0f }, { "ds2_thresh", -22.0f }, { "ds2_range", 4.0f } } },
+            { "Smooth Shelf Air Tamer",
+              { { "ds2_bypass", 0.0f }, { "ds2_listen", 0.0f }, { "ds2_shape", 1.0f }, { "ds2_freq", 8200.0f }, { "ds2_thresh", -25.0f }, { "ds2_range", 5.5f } } },
+            { "Body-Safe 6.2k",
+              { { "ds2_bypass", 0.0f }, { "ds2_listen", 0.0f }, { "ds2_shape", 0.0f }, { "ds2_freq", 6200.0f }, { "ds2_thresh", -20.0f }, { "ds2_range", 3.0f } } }
+        }
+    },
+    {
+        "air",
+        {
+            { "Silk Air 8.5k",
+              { { "air_bypass", 0.0f }, { "air_amt", 30.0f }, { "air_freq", 8500.0f } } },
+            { "Sparkle 11k",
+              { { "air_bypass", 0.0f }, { "air_amt", 45.0f }, { "air_freq", 11000.0f } } },
+            { "Warm Top 6.5k",
+              { { "air_bypass", 0.0f }, { "air_amt", 18.0f }, { "air_freq", 6500.0f } } }
+        }
+    },
+    {
+        "dbl",
+        {
+            { "Natural Double",
+              { { "dbl_bypass", 0.0f }, { "dbl_send", 16.0f }, { "dbl_detune", 42.0f }, { "dbl_delay", 14.0f }, { "dbl_width", 90.0f } } },
+            { "Wide Stack",
+              { { "dbl_bypass", 0.0f }, { "dbl_send", 28.0f }, { "dbl_detune", 55.0f }, { "dbl_delay", 21.0f }, { "dbl_width", 100.0f } } },
+            { "Tight Slap",
+              { { "dbl_bypass", 0.0f }, { "dbl_send", 10.0f }, { "dbl_detune", 25.0f }, { "dbl_delay", 8.0f }, { "dbl_width", 60.0f } } }
+        }
+    },
+    {
+        "chr",
+        {
+            { "BBD-60 Lush",
+              { { "chr_bypass", 0.0f }, { "chr_mode", 0.0f }, { "chr_send", 16.0f }, { "chr_rate", 0.45f }, { "chr_depth", 50.0f }, { "chr_warmth", 60.0f }, { "chr_width", 100.0f } } },
+            { "Dim-D Widener",
+              { { "chr_bypass", 0.0f }, { "chr_mode", 1.0f }, { "chr_send", 12.0f }, { "chr_rate", 0.55f }, { "chr_depth", 45.0f }, { "chr_warmth", 45.0f }, { "chr_width", 100.0f } } },
+            { "Analog CE Lush",
+              { { "chr_bypass", 0.0f }, { "chr_mode", 2.0f }, { "chr_send", 18.0f }, { "chr_rate", 0.80f }, { "chr_depth", 55.0f }, { "chr_warmth", 50.0f }, { "chr_width", 100.0f } } },
+            { "Tri-Chorus Ensemble",
+              { { "chr_bypass", 0.0f }, { "chr_mode", 3.0f }, { "chr_send", 22.0f }, { "chr_rate", 0.35f }, { "chr_depth", 65.0f }, { "chr_warmth", 40.0f }, { "chr_width", 100.0f } } }
+        }
+    },
+    {
+        "dly",
+        {
+            { "1/4 Ducking Echo",
+              { { "dly_bypass", 0.0f }, { "dly_mode", 1.0f }, { "dly_sync", 1.0f }, { "dly_div", 4.0f }, { "dly_time", 280.0f }, { "dly_fb", 30.0f }, { "dly_hcut", 4200.0f }, { "dly_duck", 60.0f }, { "dly_send", 14.0f } } },
+            { "Ping-Pong 1/8 Dotted",
+              { { "dly_bypass", 0.0f }, { "dly_mode", 1.0f }, { "dly_sync", 1.0f }, { "dly_div", 1.0f }, { "dly_time", 280.0f }, { "dly_fb", 38.0f }, { "dly_hcut", 4200.0f }, { "dly_duck", 68.0f }, { "dly_send", 16.0f } } },
+            { "Slapback 115 ms",
+              { { "dly_bypass", 0.0f }, { "dly_mode", 2.0f }, { "dly_sync", 0.0f }, { "dly_div", 2.0f }, { "dly_time", 115.0f }, { "dly_fb", 12.0f }, { "dly_hcut", 4800.0f }, { "dly_duck", 40.0f }, { "dly_send", 12.0f } } }
+        }
+    },
+    {
+        "rev",
+        {
+            { "Gold Studio Plate",
+              { { "rev_bypass", 0.0f }, { "rev_type", 0.0f }, { "rev_pre", 22.0f }, { "rev_decay", 42.0f }, { "rev_damp", 38.0f }, { "rev_duck", 55.0f }, { "rev_send", 15.0f } } },
+            { "80s Gated Reverb",
+              { { "rev_bypass", 0.0f }, { "rev_type", 1.0f }, { "rev_pre", 12.0f }, { "rev_decay", 52.0f }, { "rev_damp", 45.0f }, { "rev_duck", 35.0f }, { "rev_send", 22.0f } } },
+            { "Vocal Chamber",
+              { { "rev_bypass", 0.0f }, { "rev_type", 2.0f }, { "rev_pre", 30.0f }, { "rev_decay", 58.0f }, { "rev_damp", 30.0f }, { "rev_duck", 60.0f }, { "rev_send", 18.0f } } }
+        }
+    },
+    {
+        "hall",
+        {
+            { "Concert Vocal Hall",
+              { { "hall_bypass", 0.0f }, { "hall_type", 0.0f }, { "hall_pre", 38.0f }, { "hall_size", 60.0f }, { "hall_lcut", 260.0f }, { "hall_duck", 65.0f }, { "hall_send", 11.0f } } },
+            { "Octave Shimmer Hall",
+              { { "hall_bypass", 0.0f }, { "hall_type", 1.0f }, { "hall_pre", 44.0f }, { "hall_size", 74.0f }, { "hall_lcut", 220.0f }, { "hall_duck", 70.0f }, { "hall_send", 18.0f } } }
+        }
+    }
+};
+
+static const ModulePresetBank* findModulePresetBank(const juce::String& moduleId) noexcept
+{
+    for (const auto& bank : kModulePresetBanks)
+        if (moduleId == bank.id)
+            return &bank;
+    return nullptr;
+}
+
 } // namespace
 
 ApexVocalSuiteProcessor::ApexVocalSuiteProcessor()
@@ -709,11 +984,81 @@ void ApexVocalSuiteProcessor::applyMultibandStylePreset(int styleIndex)
             setP("mb2_ratio", 2.0f); setP("mb2_up", 65.f);
             setP("mb3_ratio", 2.4f); setP("mb3_up", 75.f);
             break;
-        case 5: // Flat / Neutral
+        case 5: // Rock / Dense Vocal Control
+            setP("mb_ott", 0.0f); setP("mb_depth", 76.0f); setP("mb_time", 72.0f); setP("mb_automk", 1.0f);
+            setP("mb_x0", 150.0f); setP("mb_x1", 1050.0f); setP("mb_x2", 5000.0f);
+            setP("mb0_thresh", -24.f); setP("mb0_ratio", 4.8f); setP("mb0_range", 11.f); setP("mb0_up", 0.f);
+            setP("mb1_thresh", -25.f); setP("mb1_ratio", 4.0f); setP("mb1_range", 9.f); setP("mb1_up", 5.f);
+            setP("mb2_thresh", -22.f); setP("mb2_ratio", 3.6f); setP("mb2_range", 8.f); setP("mb2_up", 10.f);
+            setP("mb3_thresh", -23.f); setP("mb3_ratio", 4.2f); setP("mb3_range", 8.f); setP("mb3_up", 8.f);
+            break;
+        case 6: // Broadcast / Voiceover Stability
+            setP("mb_ott", 0.0f); setP("mb_depth", 42.0f); setP("mb_time", 118.0f); setP("mb_automk", 1.0f);
+            setP("mb_x0", 130.0f); setP("mb_x1", 900.0f); setP("mb_x2", 4800.0f);
+            setP("mb0_thresh", -22.f); setP("mb0_ratio", 2.5f); setP("mb0_range", 6.f); setP("mb0_up", 0.f);
+            setP("mb1_thresh", -23.f); setP("mb1_ratio", 2.8f); setP("mb1_range", 6.f); setP("mb1_up", 4.f);
+            setP("mb2_thresh", -21.f); setP("mb2_ratio", 2.4f); setP("mb2_range", 5.f); setP("mb2_up", 6.f);
+            setP("mb3_thresh", -22.f); setP("mb3_ratio", 2.5f); setP("mb3_range", 5.f); setP("mb3_up", 3.f);
+            break;
+        case 7: // Flat / Neutral
         default:
             setP("mb_ott", 0.0f); setP("mb_depth", 0.0f);
             break;
     }
+}
+
+juce::StringArray ApexVocalSuiteProcessor::getModulePresetNames(const juce::String& moduleId)
+{
+    juce::StringArray names;
+    if (auto* bank = findModulePresetBank(moduleId))
+        for (const auto& preset : bank->presets)
+            names.add(preset.name);
+    return names;
+}
+
+juce::StringArray ApexVocalSuiteProcessor::getModulePresetParameterIds(const juce::String& moduleId)
+{
+    juce::StringArray ids;
+    if (auto* bank = findModulePresetBank(moduleId))
+        for (const auto& preset : bank->presets)
+            for (const auto& [id, value] : preset.values)
+            {
+                juce::ignoreUnused(value);
+                ids.addIfNotAlreadyThere(id);
+            }
+    return ids;
+}
+
+bool ApexVocalSuiteProcessor::applyModulePreset(const juce::String& moduleId, int presetIndex)
+{
+    auto* bank = findModulePresetBank(moduleId);
+    if (bank == nullptr || presetIndex < 0)
+        return false;
+
+    const ModulePreset* selected = nullptr;
+    int index = 0;
+    for (const auto& preset : bank->presets)
+        if (index++ == presetIndex)
+        {
+            selected = &preset;
+            break;
+        }
+
+    if (selected == nullptr)
+        return false;
+
+    undoManager.beginNewTransaction("Module Preset: " + juce::String(selected->name));
+    isUpdatingLinkedGain.store(true, std::memory_order_relaxed);
+    for (const auto& [id, value] : selected->values)
+        if (auto* param = apvts.getParameter(id))
+        {
+            param->beginChangeGesture();
+            param->setValueNotifyingHost(param->convertTo0to1(value));
+            param->endChangeGesture();
+        }
+    isUpdatingLinkedGain.store(false, std::memory_order_relaxed);
+    lastInputGainDb.store(cp.inGain->load(std::memory_order_relaxed), std::memory_order_relaxed);
+    return true;
 }
 
 juce::File ApexVocalSuiteProcessor::getDefaultUserPresetsFolder() const

@@ -279,7 +279,11 @@ void ApexVocalSuiteEditor::SuiteCanvas::paint(juce::Graphics& g)
 ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     : AudioProcessorEditor(&p), proc(p), canvas(*this),
       pitchProComp(p.getAPVTS(), p.getPitchEngine()),
-      proEqComp(p), multibandComp(p)
+      proEqComp(p), multibandComp(p),
+      ds2Scope(p.getAPVTS(), "ds2", "FINAL DE-ESSER DETECTOR SCOPE",
+               { [&p]() { return p.getDeEsser2SibilanceDb(); },
+                 [&p]() { return p.getDeEsser2BodyDb(); },
+                 [&p]() { return p.getDeEsser2GrDb(); } })
 {
     setLookAndFeel(&rackLnf);
     addAndMakeVisible(canvas);
@@ -414,11 +418,21 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     static const char* kMacIds[6]    = { "mac_cleanup", "mac_warmth", "mac_comp", "mac_air", "mac_width", "mac_space" };
     static const char* kMacTitles[6] = { "CLEANUP", "WARMTH", "COMP GLUE", "SILK AIR", "CHORUS / WIDTH", "DUCKING SPACE" };
     static const char* kMacCols[6]   = { "ff48c9b0", "fff39c38", "fff5cb42", "ff7dc4ff", "ffc07cff", "ffff6b6b" };
+    static const char* kMacHelp[6]   = {
+        "Scales Gate range and Dyn-EQ cuts. 50% keeps the saved module settings unchanged.",
+        "Scales preamp drive and the Tube EQ low boost for more harmonic weight.",
+        "Scales FET, character compressor and multiband intensity without changing their timing.",
+        "Scales EQP-1A high boost and Air-A shimmer for controlled top-end lift.",
+        "Scales doubler and chorus send levels; it does not alter the dry vocal.",
+        "Scales delay, reverb and hall sends together while their individual ducking remains active."
+    };
 
     for (int m = 0; m < 6; ++m)
     {
         macroKnobs[static_cast<size_t>(m)].init(canvas, apvts, kMacIds[m], kMacTitles[m],
                                                 voxgui::KnobStyle::PultecVintage, kMacCols[m]);
+        macroKnobs[static_cast<size_t>(m)].slider.setTooltip(kMacHelp[m]);
+        macroKnobs[static_cast<size_t>(m)].label.setTooltip(kMacHelp[m]);
         macroKnobs[static_cast<size_t>(m)].setBounds({ 226 + m * 196, 764, 176, 98 });
     }
 
@@ -750,6 +764,69 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
         drawHardwareRackUnit(g, { 400.f, 4.f, 468.f, 626.f }, "8. TUBE PROGRAM EQ-1A", "SIMULTANEOUS LOW TRICK & SILK HIGH BOOST",
             juce::Colour(0xff2e4052), juce::Colour(0xff1b2733), juce::Colour(0xfff0b243),
             a.getRawParameterValue("eqp_bypass")->load() > 0.5f);
+        // EQP-1A: the live curve is evaluated from the real DSP coefficients
+        // (PultecEQP1A::getMagnitudeResponseDb), so low boost/attenuation trick,
+        // HF bell bandwidth and the 5/10/20 kHz attenuator always match the audio.
+        {
+            // Free strip below ATTN SEL and left of the HIGH ATTEN knob.
+            const juce::Rectangle<float> scr(416.f, 452.f, 244.f, 164.f);
+            g.setColour(juce::Colour(0xff0b1017));
+            g.fillRoundedRectangle(scr, 5.0f);
+            const float midY = scr.getCentreY();
+            g.setColour(juce::Colour(0x28ffffff));
+            g.drawHorizontalLine(static_cast<int>(midY), scr.getX() + 4.f, scr.getRight() - 4.f);
+            g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+            g.setColour(juce::Colour(0x889cb4cc));
+            g.setFont(juce::FontOptions(8.0f, juce::Font::bold));
+            g.drawText("EQP-1A TONE CURVE (20 Hz-20 kHz)", 422, 456, 232, 12,
+                       juce::Justification::centredLeft, false);
+
+            voxdsp::PultecEQP1A::Params ep;
+            ep.lowFreqIdx       = std::clamp(static_cast<int>(a.getRawParameterValue("eqp_lf_freq")->load()), 0, 3);
+            ep.highFreqIdx      = std::clamp(static_cast<int>(a.getRawParameterValue("eqp_hf_freq")->load()), 0, 6);
+            ep.highAttenFreqIdx = std::clamp(static_cast<int>(a.getRawParameterValue("eqp_ha_freq")->load()), 0, 2);
+            ep.lowBoostDial     = a.getRawParameterValue("eqp_lf_boost")->load();
+            ep.lowAttenDial     = a.getRawParameterValue("eqp_lf_atten")->load();
+            ep.highBoostDial    = a.getRawParameterValue("eqp_hf_boost")->load();
+            ep.bandwidthDial    = a.getRawParameterValue("eqp_hf_bw")->load();
+            ep.highAttenDial    = a.getRawParameterValue("eqp_ha_atten")->load();
+
+            const double curveRate = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 48000.0;
+            const float pxSpan = scr.getWidth() - 12.f;
+            const float dbScale = scr.getHeight() * 0.036f;
+
+            // +/-6 and +/-12 dB reference grid
+            g.setColour(juce::Colour(0x16ffffff));
+            for (float dbTick : { -12.0f, -6.0f, 6.0f, 12.0f })
+                g.drawHorizontalLine(static_cast<int>(midY - dbTick * dbScale), scr.getX() + 6.f, scr.getRight() - 6.f);
+
+            // Decade markers so the selected frequency choices are readable
+            g.setColour(juce::Colour(0x507d8ea3));
+            g.setFont(juce::FontOptions(7.6f, juce::Font::plain));
+            for (double markerHz : { 100.0, 1000.0, 10000.0 })
+            {
+                const float mx = scr.getX() + 6.f + static_cast<float>(std::log(markerHz / 20.0) / std::log(1000.0)) * pxSpan;
+                g.drawVerticalLine(static_cast<int>(mx), scr.getY() + 16.f, scr.getBottom() - 13.f);
+                g.drawText(markerHz >= 1000.0 ? juce::String(markerHz * 0.001, 0) + "k" : juce::String(markerHz, 0),
+                           static_cast<int>(mx) - 12, static_cast<int>(scr.getBottom()) - 12, 24, 11,
+                           juce::Justification::centred, false);
+            }
+
+            juce::Path curve;
+            for (int i = 0; i <= 160; ++i)
+            {
+                const double t = static_cast<double>(i) / 160.0;
+                const double f = 20.0 * std::pow(1000.0, t);
+                const double db = static_cast<double>(voxdsp::PultecEQP1A::getMagnitudeResponseDb(f, curveRate, ep));
+                const float px = scr.getX() + 6.f + static_cast<float>(t) * pxSpan;
+                const float py = midY - static_cast<float>(std::clamp(db, -14.0, 14.0)) * dbScale;
+                if (i == 0) curve.startNewSubPath(px, py); else curve.lineTo(px, py);
+            }
+            g.setColour(juce::Colour(0xfff0b243));
+            g.strokePath(curve, juce::PathStrokeType(2.2f));
+            g.setColour(juce::Colour(0x447dc4ff));
+            g.drawRoundedRectangle(scr, 5.0f, 1.0f);
+        }
         drawHardwareRackUnit(g, { 876.f, 4.f, 280.f, 626.f }, "9. FINAL DE-ESSER", "POST-EQ LR4 SHELF / BELL POLISH",
             juce::Colour(0xff2a2e38), juce::Colour(0xff181b22), juce::Colour(0xffeab338),
             a.getRawParameterValue("ds2_bypass")->load() > 0.5f);
@@ -807,6 +884,8 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     ds2ThreshKnob.setBounds({ 892, 304, 118, 130 });
     ds2RangeKnob.setBounds({ 1022, 304, 118, 130 });
     ds2Meter.setBounds(894, 560, 244, 28);
+    p3.addAndMakeVisible(ds2Scope);
+    ds2Scope.setBounds(894, 448, 250, 102);
 
     airAmtKnob.init(p3,  apvts, "air_amt",  "AIR SHIMMER (%)", voxgui::KnobStyle::PultecVintage, "fff7cb59");
     airFreqKnob.init(p3, apvts, "air_freq", "CORNER FREQ (Hz)",voxgui::KnobStyle::PultecVintage, "fff7cb59");
@@ -957,6 +1036,30 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     limDriveKnob.setBounds({ 1030, 316, 122, 150 });
     limClipKnob.setBounds({ 1159, 316, 122, 150 });
     limCeilKnob.setBounds({ 1288, 316, 122, 150 });
+
+    // ==================== MODULE-LOCAL PRESET MENUS ====================
+    auto initModulePreset = [this](apexgui::ModulePresetMenuButton& btn, juce::Component& page,
+                                   const juce::String& id, const juce::String& name,
+                                   juce::Rectangle<int> bounds)
+    {
+        btn.init(proc, id, name);
+        page.addAndMakeVisible(btn);
+        btn.setBounds(bounds);
+    };
+
+    initModulePreset(eqPresetBtn,  p0, "eq",  "DYN-EQ 6",              { 1344, 11, 20, 22 });
+    initModulePreset(prePresetBtn, p1, "pre", "VOCAL PREAMP",          { 210, 596, 20, 22 });
+    initModulePreset(ds1PresetBtn, p1, "ds1", "PRE DE-ESSER",          { 410, 596, 20, 22 });
+    initModulePreset(fetPresetBtn, p1, "fet", "FET COMPRESSOR",        { 850, 11, 20, 22 });
+    initModulePreset(slowPresetBtn,p1, "slow","CHARACTER COMPRESSOR",  { 1346, 11, 20, 22 });
+    initModulePreset(mbPresetBtn,  p2, "mb",  "MULTIBAND / OTT",       { 1346, 11, 20, 22 });
+    initModulePreset(ds2PresetBtn, p3, "ds2", "FINAL DE-ESSER",        { 1074, 11, 20, 22 });
+    initModulePreset(airPresetBtn, p3, "air", "AIR-A SHIMMER",         { 1346, 11, 20, 22 });
+    initModulePreset(dblPresetBtn, p4, "dbl", "STUDIO DOUBLER",        { 290, 11, 20, 22 });
+    initModulePreset(chrPresetBtn, p4, "chr", "VINTAGE CHORUS",        { 794, 11, 20, 22 });
+    initModulePreset(dlyPresetBtn, p4, "dly", "DUCKING DELAY",         { 1346, 11, 20, 22 });
+    initModulePreset(revPresetBtn, p5, "rev", "PLATE / GATE REVERB",   { 422, 11, 20, 22 });
+    initModulePreset(hallPresetBtn,p5, "hall","CONCERT / SHIMMER HALL",{ 922, 11, 20, 22 });
 
     updateCompressorChameleonUI(true);
     selectTab(0);
@@ -1396,13 +1499,21 @@ void ApexVocalSuiteEditor::timerCallback()
     else if (activeTab == 1)
     {
         gateMeter.setValue(proc.getGateAttenDb());
+        gateMeter.setLabel((proc.getGateOpen() ? "OPEN " : "CLOSED ")
+                           + juce::String(static_cast<int>(std::round(proc.getGateInputDb()))) + "dB");
         proEqComp.tickSpectrumAndRepaint();
     }
     else if (activeTab == 2)
     {
         updateCompressorChameleonUI(false);
         preSatMeter.setValue(proc.getPreampSat());
+        const auto preIn = static_cast<int>(std::round(proc.getPreampInputPeakDb()));
+        const auto preOut = static_cast<int>(std::round(proc.getPreampOutputPeakDb()));
+        preSatMeter.setLabel(proc.getPreampClipping()
+                                 ? "CLIP " + juce::String(preOut) + "dB"
+                                 : "DRV " + juce::String(preIn) + "/" + juce::String(preOut));
         ds1Meter.setValue(proc.getDeEsser1GrDb());
+        ds1Meter.setLabel("SIB " + juce::String(static_cast<int>(std::round(proc.getDeEsser1SibilanceDb()))) + "dB");
         const int rIdx = static_cast<int>(apvts.getRawParameterValue("fet_ratio")->load());
         fetVuMeter.setGainReductionDb(proc.getFet1176GrDb(), apvts.getRawParameterValue("fet_bypass")->load() > 0.5f);
         slowVuMeter.setGainReductionDb(proc.getSlowCompGrDb(), apvts.getRawParameterValue("slow_bypass")->load() > 0.5f);
@@ -1439,6 +1550,8 @@ void ApexVocalSuiteEditor::timerCallback()
     else if (activeTab == 4)
     {
         ds2Meter.setValue(proc.getDeEsser2GrDb());
+        ds2Meter.setLabel("SIB " + juce::String(static_cast<int>(std::round(proc.getDeEsser2SibilanceDb()))) + "dB");
+        ds2Scope.tick();
         const uint32_t sig4 =
             (static_cast<uint32_t>(std::round(apvts.getRawParameterValue("meq_lp_gain")->load() * 10.f)) & 0x7f)
           | ((static_cast<uint32_t>(std::round(apvts.getRawParameterValue("meq_dip_gain")->load() * 10.f)) & 0x7f) << 7)
@@ -1456,6 +1569,7 @@ void ApexVocalSuiteEditor::timerCallback()
     else if (activeTab == 5)
     {
         dlyDuckMeter.setValue(proc.getDelayDuckDb());
+        dlyDuckMeter.setLabel("DUCK -" + juce::String(proc.getDelayDuckDb(), 1) + " dB");
         const bool dlySync = apvts.getRawParameterValue("dly_sync")->load() > 0.5f;
         dlyTimeKnob.slider.setAlpha(dlySync ? 0.35f : 1.0f);
         dlyTimeKnob.label.setAlpha(dlySync ? 0.35f : 1.0f);
@@ -1478,6 +1592,8 @@ void ApexVocalSuiteEditor::timerCallback()
     {
         revDuckMeter.setValue(proc.getReverbDuckDb());
         hallDuckMeter.setValue(proc.getHallDuckDb());
+        revDuckMeter.setLabel("DUCK -" + juce::String(proc.getReverbDuckDb(), 1) + " dB");
+        hallDuckMeter.setLabel("DUCK -" + juce::String(proc.getHallDuckDb(), 1) + " dB");
         limVuMeter.setGainReductionDb(proc.getLimiterGrDb(), apvts.getRawParameterValue("lim_bypass")->load() > 0.5f);
         const uint32_t sig6 =
             (apvts.getRawParameterValue("rev_bypass")->load() > 0.5f ? 1u : 0u)

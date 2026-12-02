@@ -277,7 +277,46 @@ int main(int argc, char** argv)
     }
 
     // -----------------------------------------------------------------------
-    // 6. Auto-Key Detector (C Major arpeggio C4-E4-G4-A4-C5 -> C Major / A Minor)
+    // 6. Regression: Retune and bypass hand-offs must not create a click.
+    // -----------------------------------------------------------------------
+    {
+        pitchdsp::VoxPitchProEngine eng;
+        eng.prepare(sr);
+        pitchdsp::VoxPitchProEngine::Params p;
+        p.keyRoot = 0; p.scaleType = 1;
+        p.retuneSpeedMs = 0.0f; p.flexTune = 0.0f; p.humanize = 0.0f;
+
+        std::vector<float> l(256), r(256);
+        double ph = 0.0;
+        const double inc = 2.0 * kPi * 456.0 / sr;
+        float previous = 0.0f;
+        float maxStep = 0.0f;
+        for (int blk = 0; blk < 42; ++blk)
+        {
+            if (blk == 26) p.bypass = true;
+            if (blk == 34) p.bypass = false;
+            for (int i = 0; i < 256; ++i)
+            {
+                const float s = static_cast<float>(0.42 * std::sin(ph) + 0.16 * std::sin(2.0 * ph));
+                l[static_cast<size_t>(i)] = r[static_cast<size_t>(i)] = s;
+                ph += inc;
+            }
+            eng.process(l.data(), r.data(), 256, p);
+            if (blk > 12)
+                for (float s : l)
+                {
+                    maxStep = std::max(maxStep, std::abs(s - previous));
+                    previous = s;
+                }
+            else
+                previous = l.back();
+        }
+        std::cout << "  [INFO] Pitch retune/bypass max sample step=" << maxStep << "\n";
+        check(maxStep < 0.18f, "Pitch Pro crossfades retune and bypass transitions without click-sized sample steps");
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. Auto-Key Detector (C Major arpeggio C4-E4-G4-A4-C5 -> C Major / A Minor)
     // -----------------------------------------------------------------------
     {
         pitchdsp::VoxPitchProEngine eng;
@@ -320,7 +359,7 @@ int main(int argc, char** argv)
     }
 
     // -----------------------------------------------------------------------
-    // 7. Standalone Processor: Dual Latency, 8 Presets, A/B, .voxpreset & UI Snapshots
+    // 8. Standalone Processor: Dual Latency, 8 Presets, A/B, .voxpreset & UI Snapshots
     // -----------------------------------------------------------------------
     {
         VoxCraftPitchProProcessor proc;

@@ -1,6 +1,7 @@
 #include <iostream>
 #include <cmath>
 #include <vector>
+#include <map>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "ApexProcessor.h"
 #include "ApexEditor.h"
@@ -29,7 +30,26 @@ int main(int argc, char* argv[])
         std::vector<float> quiet(N, 0.0005f), quietR(N, 0.0005f);
         float* qp[2] = { quiet.data(), quietR.data() };
         gate.process(qp, 2, N, p);
-        check(gate.getAttenuationDb() > 20.0f, "Vocal Noise Gate attenuates low-level background bleed by >20 dB");
+        check(gate.getAttenuationDb() > 20.0f && !gate.isGateOpen() && gate.getInputLevelDb() < -50.0f,
+              "Vocal Noise Gate exposes closed state, detector level and >20 dB attenuation on background bleed");
+    }
+
+    // 1b. Preamp metering: drive and output clipping state must reflect DSP, not knob position.
+    {
+        apexdsp::MultiPreamp preamp;
+        preamp.prepare(sr);
+        apexdsp::MultiPreamp::Params p;
+        p.driveDb = 24.0f;
+        p.trimDb = 10.0f;
+        std::vector<float> hotL(2048), hotR(2048);
+        for (int i = 0; i < 2048; ++i)
+            hotL[static_cast<size_t>(i)] = hotR[static_cast<size_t>(i)] =
+                0.90f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 440.0 * i / sr));
+        float* hp[2] = { hotL.data(), hotR.data() };
+        preamp.process(hp, 2, 2048, p);
+        check(preamp.getSaturationMeter() > 0.15f && preamp.getInputPeakDb() > 0.0f
+                  && preamp.isClipping(),
+              "Preamp DRIVE/CLIP meter reports actual internal and output overload");
     }
 
     // 2. 6-Band Dynamic EQ
@@ -56,6 +76,51 @@ int main(int argc, char* argv[])
         float* bp[2] = { boxL.data(), boxR.data() };
         eq.process(bp, 2, N, p);
         check(eq.getBandDynamicOffsetDb(2) < -2.5f, "Dyn-EQ 6 executes 24dB/oct Low-Cut and 500Hz Dynamic EQ cut");
+    }
+
+    // 2b. EQP-1A live curve: the editor evaluates PultecEQP1A::getMagnitudeResponseDb,
+    // so every selector position must agree with the audio the filter actually produces.
+    {
+        bool curveOk = true;
+        double worstError = 0.0;
+        const int probeFreqs[4] = { 60, 700, 6000, 13000 };
+        constexpr int M = 16384;
+
+        for (int lf = 0; lf < 4; ++lf)
+        for (int hf = 0; hf < 7; ++hf)
+        for (int ha = 0; ha < 3; ++ha)
+        {
+            voxdsp::PultecEQP1A::Params p;
+            p.lowFreqIdx = lf; p.highFreqIdx = hf; p.highAttenFreqIdx = ha;
+            p.lowBoostDial = 6.0f; p.lowAttenDial = 4.0f; p.highBoostDial = 7.0f;
+            p.bandwidthDial = 5.0f; p.highAttenDial = 5.0f;
+
+            for (int f : probeFreqs)
+            {
+                voxdsp::PultecEQP1A eq;
+                eq.prepare(sr);
+                std::vector<float> l(M), r(M);
+                for (int i = 0; i < M; ++i)
+                    l[static_cast<size_t>(i)] = r[static_cast<size_t>(i)] =
+                        0.05f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * f * i / sr));
+                float* ptrs[2] = { l.data(), r.data() };
+                eq.process(ptrs, 2, M, p);
+
+                double sq = 0.0;
+                for (int i = M / 2; i < M; ++i) sq += l[static_cast<size_t>(i)] * l[static_cast<size_t>(i)];
+                const double outRms = std::sqrt(sq / (M / 2));
+                const double inRms = 0.05 / std::sqrt(2.0);
+                const double measuredDb = 20.0 * std::log10(std::max(outRms, 1.0e-12) / inRms);
+                const double predictedDb = voxdsp::PultecEQP1A::getMagnitudeResponseDb(
+                    static_cast<double>(f), sr, p);
+
+                worstError = std::max(worstError, std::abs(measuredDb - predictedDb));
+                if (!std::isfinite(measuredDb) || std::abs(measuredDb - predictedDb) > 0.6)
+                    curveOk = false;
+            }
+        }
+        std::cout << "  [INFO] EQP-1A curve max deviation from processed audio=" << worstError << " dB\n";
+        check(curveOk, "EQP-1A editor curve matches processed audio within 0.6 dB at all 84 selector positions");
     }
 
     // 3. Test All 6 FET Compressors (Slot A) + Stress-8 Dist 2/3 THD
@@ -262,7 +327,7 @@ int main(int argc, char* argv[])
                         if (!std::isfinite(buf.getSample(ch, i))) allPresetsFinite = false;
             }
         }
-        check(allPresetsFinite, "All 12 Flagship Vocal Suite Presets run cleanly with zero NaN/Inf");
+        check(allPresetsFinite, "All Flagship Vocal Suite Presets run cleanly with zero NaN/Inf");
 
         // Test A/B Compare Slot Switching + Persistent DAW State Round-Trip + Zero Preset Leakage + Mono->Stereo + AirExciter Symmetry
         proc.setCurrentProgram(10); // Preset 11 sets dly_time = 115ms
@@ -417,6 +482,114 @@ int main(int argc, char* argv[])
             pumpAudio();
             saveSnap(*ed, "chameleon_nuke_molotok_m.png");
         }
+    }
+
+    // 8. Module-local presets: own parameter IDs only, deterministic, A/B safe.
+    {
+        ApexVocalSuiteProcessor proc;
+        proc.prepareToPlay(48000.0, 512);
+        auto& apvts = proc.getAPVTS();
+
+        // Snapshot by parameter ID (normalised value), independent of ValueTree layout.
+        auto snapshotState = [&proc]()
+        {
+            std::map<juce::String, float> values;
+            for (auto* param : proc.getParameters())
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param))
+                    values[ranged->getParameterID()] = ranged->getValue();
+            return values;
+        };
+
+        const juce::StringArray moduleIds { "eq", "ds1", "pre", "fet", "slow", "mb",
+                                            "ds2", "air", "dbl", "chr", "dly", "rev", "hall" };
+        bool ownershipOk = true, isolationOk = true, deterministicOk = true, audioOk = true;
+        int presetCount = 0;
+
+        for (const auto& moduleId : moduleIds)
+        {
+            const auto owned = ApexVocalSuiteProcessor::getModulePresetParameterIds(moduleId);
+            const auto names = ApexVocalSuiteProcessor::getModulePresetNames(moduleId);
+            if (names.size() < 2 || owned.isEmpty())
+                ownershipOk = false;
+
+            const juce::String prefix = (moduleId == "eq" || moduleId == "mb") ? moduleId : moduleId + "_";
+            for (const auto& id : owned)
+                if (!id.startsWith(prefix) || apvts.getParameter(id) == nullptr)
+                    ownershipOk = false;
+
+            for (int pi = 0; pi < names.size(); ++pi)
+            {
+                const auto before = snapshotState();
+                if (!proc.applyModulePreset(moduleId, pi))
+                    ownershipOk = false;
+                const auto after = snapshotState();
+
+                for (const auto& [key, value] : before)
+                {
+                    if (owned.contains(key)) continue;
+                    const auto it = after.find(key);
+                    if (it == after.end() || std::abs(it->second - value) > 1.0e-6f)
+                        isolationOk = false;
+                }
+                ++presetCount;
+            }
+
+            if (names.size() > 1)
+            {
+                proc.applyModulePreset(moduleId, 0);
+                const auto first = snapshotState();
+                proc.applyModulePreset(moduleId, names.size() - 1);
+                proc.applyModulePreset(moduleId, 0);
+                const auto again = snapshotState();
+                for (const auto& id : owned)
+                {
+                    const auto a = first.find(id);
+                    const auto b = again.find(id);
+                    if (a == first.end() || b == again.end() || std::abs(a->second - b->second) > 1.0e-6f)
+                        deterministicOk = false;
+                }
+            }
+        }
+
+        // A/B safety: a state parked in slot B must survive module recalls in slot A.
+        proc.switchABSlot(1);
+        if (auto* p = apvts.getParameter("slow_model"))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost(p->convertTo0to1(10.0f));
+            p->endChangeGesture();
+        }
+        proc.switchABSlot(0);
+        for (const auto& moduleId : moduleIds)
+            proc.applyModulePreset(moduleId, 0);
+        proc.switchABSlot(1);
+        const int slotBModel = static_cast<int>(apvts.getRawParameterValue("slow_model")->load());
+        proc.switchABSlot(0);
+
+        juce::MidiBuffer midi;
+        juce::AudioBuffer<float> buf(2, 512);
+        for (int blk = 0; blk < 4; ++blk)
+        {
+            for (int i = 0; i < 512; ++i)
+            {
+                const auto s = static_cast<float>(0.2 * std::sin(2.0 * voxdsp::kPi * 220.0 * (blk * 512 + i) / 48000.0));
+                buf.setSample(0, i, s);
+                buf.setSample(1, i, s);
+            }
+            proc.processBlock(buf, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < 512; ++i)
+                    if (!std::isfinite(buf.getSample(ch, i)))
+                        audioOk = false;
+        }
+
+        std::cout << "  [INFO] Module presets verified: " << presetCount << " recalls across "
+                  << moduleIds.size() << " modules\n";
+        check(ownershipOk, "Every module preset writes only existing parameter IDs of its own module");
+        check(isolationOk, "Module preset recall leaves unrelated modules, macros and I/O untouched");
+        check(deterministicOk && slotBModel == 10,
+              "Module preset recall is repeatable and never disturbs the inactive A/B slot");
+        check(audioOk, "Full chain stays finite after sequential module preset recalls");
     }
 
     std::cout << "\nTotal failures: " << failures << "\n";

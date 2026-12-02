@@ -47,6 +47,9 @@ public:
         cachedTone = -999.0f;
         coeffTick = 0;
         meterSat.store(0.0f, std::memory_order_relaxed);
+        meterInputPeakDb.store(-96.0f, std::memory_order_relaxed);
+        meterOutputPeakDb.store(-96.0f, std::memory_order_relaxed);
+        meterClipped.store(false, std::memory_order_relaxed);
     }
 
     void process(float* const* channels, int numChannels, int numSamples, const Params& p) noexcept
@@ -54,6 +57,9 @@ public:
         if (p.bypass || numChannels <= 0 || numSamples <= 0)
         {
             meterSat.store(0.0f, std::memory_order_relaxed);
+            meterInputPeakDb.store(-96.0f, std::memory_order_relaxed);
+            meterOutputPeakDb.store(-96.0f, std::memory_order_relaxed);
+            meterClipped.store(false, std::memory_order_relaxed);
             return;
         }
 
@@ -63,6 +69,8 @@ public:
         const float targetTrim  = voxdsp::dbToLinF(p.trimDb);
         const int chCount = std::min(numChannels, 2);
         float maxSat = 0.0f;
+        float inputPeak = 0.0f;
+        float outputPeak = 0.0f;
 
         if (cachedModel != m)
             updateToneFilters(m, static_cast<double>(smoothedTone));
@@ -87,6 +95,7 @@ public:
             {
                 const float x = preShape.processSample(ch, channels[ch][i]);
                 const float d = x * smoothedDrive;
+                inputPeak = std::max(inputPeak, std::abs(d));
                 float sat = d;
 
                 if (m == 0) // Brit-73 Class-A + Iron
@@ -116,16 +125,24 @@ public:
                 y = postLow.processSample(ch, y);
                 y = postHigh.processSample(ch, y);
                 channels[ch][i] = y * smoothedTrim;
+                outputPeak = std::max(outputPeak, std::abs(channels[ch][i]));
             }
         }
 
         meterSat.store(maxSat, std::memory_order_relaxed);
+        meterInputPeakDb.store(voxdsp::linToDbF(inputPeak), std::memory_order_relaxed);
+        meterOutputPeakDb.store(voxdsp::linToDbF(outputPeak), std::memory_order_relaxed);
+        meterClipped.store(inputPeak >= 1.0f || outputPeak >= 0.988f, std::memory_order_relaxed);
     }
 
     float getSaturationMeter() const noexcept
     {
         return meterSat.load(std::memory_order_relaxed);
     }
+
+    float getInputPeakDb() const noexcept { return meterInputPeakDb.load(std::memory_order_relaxed); }
+    float getOutputPeakDb() const noexcept { return meterOutputPeakDb.load(std::memory_order_relaxed); }
+    bool isClipping() const noexcept { return meterClipped.load(std::memory_order_relaxed); }
 
 private:
     void updateToneFilters(int m, double t) noexcept
@@ -173,6 +190,9 @@ private:
     voxdsp::BiquadFilter preShape, postLow, postHigh;
     voxdsp::DCBlocker dcBlocker;
     std::atomic<float> meterSat { 0.0f };
+    std::atomic<float> meterInputPeakDb { -96.0f };
+    std::atomic<float> meterOutputPeakDb { -96.0f };
+    std::atomic<bool> meterClipped { false };
 };
 
 } // namespace apexdsp

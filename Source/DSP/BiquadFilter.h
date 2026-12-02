@@ -171,6 +171,25 @@ public:
         return static_cast<float>(out);
     }
 
+    // Magnitude response of the *current* coefficients at freqHz.
+    // Used by GUI response curves so a display can never drift from the audio path.
+    double getMagnitudeDb(double freqHz, double sampleRate) const noexcept
+    {
+        const double sr = std::max(sampleRate, 1.0);
+        const double w = 2.0 * kPi * std::clamp(freqHz, 1.0, sr * 0.4999) / sr;
+        const double cw = std::cos(w), sw = std::sin(w);
+        const double c2w = std::cos(2.0 * w), s2w = std::sin(2.0 * w);
+
+        const double numRe = b0 + b1 * cw + b2 * c2w;
+        const double numIm = -(b1 * sw + b2 * s2w);
+        const double denRe = 1.0 + a1 * cw + a2 * c2w;
+        const double denIm = -(a1 * sw + a2 * s2w);
+
+        const double num = std::sqrt(numRe * numRe + numIm * numIm);
+        const double den = std::max(std::sqrt(denRe * denRe + denIm * denIm), 1.0e-12);
+        return 20.0 * std::log10(std::max(num / den, 1.0e-12));
+    }
+
 private:
     static double clampFreq(double sampleRate, double freqHz) noexcept
     {

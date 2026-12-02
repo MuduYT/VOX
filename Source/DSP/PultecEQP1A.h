@@ -41,37 +41,26 @@ public:
         dcBlocker.reset();
     }
 
+    // Combined magnitude response in dB at freqHz.
+    // The editor draws its live curve with this, using exactly the same coefficient
+    // math as process(), so the display cannot disagree with the audio path.
+    static float getMagnitudeResponseDb(double freqHz, double sampleRate, const Params& p) noexcept
+    {
+        BiquadFilter lb, la, hb, ha;
+        configureStages(std::max(sampleRate, 8000.0), p, lb, la, hb, ha);
+        const double sum = lb.getMagnitudeDb(freqHz, sampleRate)
+                         + la.getMagnitudeDb(freqHz, sampleRate)
+                         + hb.getMagnitudeDb(freqHz, sampleRate)
+                         + ha.getMagnitudeDb(freqHz, sampleRate);
+        return static_cast<float>(sum);
+    }
+
     void process(float* const* channels, int numChannels, int numSamples, const Params& p) noexcept
     {
         if (p.bypass || numChannels <= 0 || numSamples <= 0)
             return;
 
-        static constexpr double kLowFreqs[4]       = { 20.0, 30.0, 60.0, 100.0 };
-        static constexpr double kHighFreqs[7]      = { 3000.0, 4000.0, 5000.0, 8000.0, 10000.0, 12000.0, 16000.0 };
-        static constexpr double kHighAttenFreqs[3] = { 5000.0, 10000.0, 20000.0 };
-
-        const double lowFreq = kLowFreqs[std::clamp(p.lowFreqIdx, 0, 3)];
-        const double highFreq = kHighFreqs[std::clamp(p.highFreqIdx, 0, 6)];
-        const double attenFreq = kHighAttenFreqs[std::clamp(p.highAttenFreqIdx, 0, 2)];
-
-        const double lbNorm = std::clamp(static_cast<double>(p.lowBoostDial) / 10.0, 0.0, 1.0);
-        const double laNorm = std::clamp(static_cast<double>(p.lowAttenDial) / 10.0, 0.0, 1.0);
-        const double hbNorm = std::clamp(static_cast<double>(p.highBoostDial) / 10.0, 0.0, 1.0);
-        const double bwNorm = std::clamp(static_cast<double>(p.bandwidthDial) / 10.0, 0.0, 1.0);
-        const double haNorm = std::clamp(static_cast<double>(p.highAttenDial) / 10.0, 0.0, 1.0);
-
-        // Famous Pultec Low-End Trick:
-        // Low Boost acts around 1.15x nominal frequency with gentle slope;
-        // Low Atten acts ~1.95x higher so simultaneous boost + cut adds deep weight while scooping 150-250 Hz mud!
-        lowBoostShelf.makeLowShelf(sampleRate, lowFreq * 1.15, 0.56, lbNorm * 13.5);
-        lowAttenShelf.makeLowShelf(sampleRate, lowFreq * 1.95, 0.52, -laNorm * 17.5);
-
-        // High Boost passive LC tank: Bandwidth 0 = Sharp (Q=1.65), 10 = Broad silky air (Q=0.46)
-        const double highQ = 1.65 - 1.19 * bwNorm;
-        highBoostBell.makePeak(sampleRate, highFreq, highQ, hbNorm * 16.0);
-
-        // Passive High Attenuation shelf
-        highAttenShelf.makeHighShelf(sampleRate, attenFreq, 0.58, -haNorm * 16.0);
+        configureStages(sampleRate, p, lowBoostShelf, lowAttenShelf, highBoostBell, highAttenShelf);
 
         const int chCount = std::min(numChannels, 2);
         for (int i = 0; i < numSamples; ++i)
@@ -93,6 +82,39 @@ public:
     }
 
 private:
+    // Shared by process() and getMagnitudeResponseDb() so both always agree.
+    static void configureStages(double sr, const Params& p, BiquadFilter& lowBoost,
+                                BiquadFilter& lowAtten, BiquadFilter& highBoost,
+                                BiquadFilter& highAtten) noexcept
+    {
+        static constexpr double kLowFreqs[4]       = { 20.0, 30.0, 60.0, 100.0 };
+        static constexpr double kHighFreqs[7]      = { 3000.0, 4000.0, 5000.0, 8000.0, 10000.0, 12000.0, 16000.0 };
+        static constexpr double kHighAttenFreqs[3] = { 5000.0, 10000.0, 20000.0 };
+
+        const double lowFreq = kLowFreqs[std::clamp(p.lowFreqIdx, 0, 3)];
+        const double highFreq = kHighFreqs[std::clamp(p.highFreqIdx, 0, 6)];
+        const double attenFreq = kHighAttenFreqs[std::clamp(p.highAttenFreqIdx, 0, 2)];
+
+        const double lbNorm = std::clamp(static_cast<double>(p.lowBoostDial) / 10.0, 0.0, 1.0);
+        const double laNorm = std::clamp(static_cast<double>(p.lowAttenDial) / 10.0, 0.0, 1.0);
+        const double hbNorm = std::clamp(static_cast<double>(p.highBoostDial) / 10.0, 0.0, 1.0);
+        const double bwNorm = std::clamp(static_cast<double>(p.bandwidthDial) / 10.0, 0.0, 1.0);
+        const double haNorm = std::clamp(static_cast<double>(p.highAttenDial) / 10.0, 0.0, 1.0);
+
+        // Famous Pultec Low-End Trick:
+        // Low Boost acts around 1.15x nominal frequency with gentle slope;
+        // Low Atten acts ~1.95x higher so simultaneous boost + cut adds deep weight while scooping 150-250 Hz mud!
+        lowBoost.makeLowShelf(sr, lowFreq * 1.15, 0.56, lbNorm * 13.5);
+        lowAtten.makeLowShelf(sr, lowFreq * 1.95, 0.52, -laNorm * 17.5);
+
+        // High Boost passive LC tank: Bandwidth 0 = Sharp (Q=1.65), 10 = Broad silky air (Q=0.46)
+        const double highQ = 1.65 - 1.19 * bwNorm;
+        highBoost.makePeak(sr, highFreq, highQ, hbNorm * 16.0);
+
+        // Passive High Attenuation shelf
+        highAtten.makeHighShelf(sr, attenFreq, 0.58, -haNorm * 16.0);
+    }
+
     double sampleRate = 48000.0;
     BiquadFilter lowBoostShelf;
     BiquadFilter lowAttenShelf;

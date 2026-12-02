@@ -31,6 +31,8 @@ public:
             "Style: OTT Pop Vocal Sheen (28%)",
             "Style: OTT Hyper-Pop Crisp (60%)",
             "Style: Intimate Upward Breath",
+            "Style: Rock / Dense Vocal Control",
+            "Style: Broadcast / Voiceover Stability",
             "Style: Flat / Neutral"
         }, 1);
         stylePresetBox.setSelectedId(1, juce::dontSendNotification);

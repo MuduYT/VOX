@@ -12,6 +12,8 @@ Flagship 6-tab all-in-one vocal chain with **Dynamic Hardware Chameleon UI** (fa
 - **Graphical 6-Band Surgical Dyn-EQ 6** (Pre/Post real-time FFT, draggable nodes, automation-gesture safe, 12–48 dB/oct Low-Cut)
 - **4-Circuit Vocal Preamp** (`Brit-73 Class-A Iron`, `Velvet-610 Tube`, `German V76 Tube`, `Console 512 Discrete`)
 - **Pre-Comp Gentle De-Esser** + **Final Polish De-Esser** (with lookahead-aligned `S-Listen`)
+- **Live Final De-Esser Scope** (sibilance detector vs threshold, vowel-body reference, active frequency zone, GR history & `S-Listen` state)
+- **Per-Module Preset Menus** for EQ, both de-essers, preamp, both compressors, multiband/OTT, Air-A, doubler/chorus, delay, reverb & hall (module-scoped, automation-safe recall)
 - **Slot A – 6-Model Fast FET Peak Compressor** (with per-model faceplate & VU/LED morphing):
   - `FET-76 Black (LN)`, `FET-76 Blue Stripe`, `FET-76 Anniversary (AE)` (`2:1` + `10ms Slow Att`), `Violet FET-77` (`Dual Mono`), `Stress-8 Lab` (`NUKE`, `Dist 2 / Dist 3`, `6kHz Band Emph`, Multi-LED THD Redline), `Class-A FET III` (`1.5:1..10:1` + `Compex Auto-Release`)
 - **Slot B – 11-Model Character / Opto / Vari-Mu / VCA Leveler** (with per-model faceplate, controls & VU morphing):

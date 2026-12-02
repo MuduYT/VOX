@@ -80,6 +80,12 @@ public:
     void applyMultibandStylePreset(int styleIndex);
     int getLastMultibandStylePreset() const noexcept { return activeMbStylePreset; }
 
+    // Module-local presets: each entry writes only that module's own parameter IDs.
+    // Recall uses host gestures so automation and undo see a normal edit.
+    bool applyModulePreset(const juce::String& moduleId, int presetIndex);
+    static juce::StringArray getModulePresetNames(const juce::String& moduleId);
+    static juce::StringArray getModulePresetParameterIds(const juce::String& moduleId);
+
     // User File Presets (.voxpreset) & Persistent A/B Compare
     juce::File getDefaultUserPresetsFolder() const;
     bool saveUserPresetToFile(const juce::File& file);
@@ -104,8 +110,15 @@ public:
     float getInputLevelDb() const noexcept   { return meterInDb.load(std::memory_order_relaxed); }
     float getOutputLevelDb() const noexcept  { return meterOutDb.load(std::memory_order_relaxed); }
     float getGateAttenDb() const noexcept    { return noiseGate.getAttenuationDb(); }
+    float getGateInputDb() const noexcept    { return noiseGate.getInputLevelDb(); }
+    bool getGateOpen() const noexcept        { return noiseGate.isGateOpen(); }
     float getPreampSat() const noexcept      { return multiPreamp.getSaturationMeter(); }
+    float getPreampInputPeakDb() const noexcept { return multiPreamp.getInputPeakDb(); }
+    float getPreampOutputPeakDb() const noexcept { return multiPreamp.getOutputPeakDb(); }
+    bool getPreampClipping() const noexcept  { return multiPreamp.isClipping(); }
     float getDeEsser1GrDb() const noexcept   { return deEsser1.getGainReductionDb(); }
+    float getDeEsser1SibilanceDb() const noexcept { return deEsser1.getSibilanceLevelDb(); }
+    float getDeEsser1BodyDb() const noexcept { return deEsser1.getBodyLevelDb(); }
     float getFet1176GrDb() const noexcept    { return fetComp.getGainReductionDb(); }
     float getFetThdNorm() const noexcept     { return fetComp.getThdMeterNorm(); }
     float getSlowCompGrDb() const noexcept   { return slowComp.getGainReductionDb(); }
@@ -113,6 +126,8 @@ public:
     float getMbBandGainDb(int b) const noexcept  { return multibandComp.getBandGainDb(b); }
     float getMbBandLevelDb(int b) const noexcept { return multibandComp.getBandLevelDb(b); }
     float getDeEsser2GrDb() const noexcept   { return deEsser2.getGainReductionDb(); }
+    float getDeEsser2SibilanceDb() const noexcept { return deEsser2.getSibilanceLevelDb(); }
+    float getDeEsser2BodyDb() const noexcept { return deEsser2.getBodyLevelDb(); }
     float getDelayDuckDb() const noexcept    { return spaceFX.getDelayDuckDb(); }
     float getReverbDuckDb() const noexcept   { return spaceFX.getReverbDuckDb(); }
     float getHallDuckDb() const noexcept     { return spaceFX.getHallDuckDb(); }

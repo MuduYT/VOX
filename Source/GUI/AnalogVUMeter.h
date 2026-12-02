@@ -388,6 +388,15 @@ public:
         repaint();
     }
 
+    void setLabel(juce::String newLabel)
+    {
+        if (label != newLabel)
+        {
+            label = std::move(newLabel);
+            repaint();
+        }
+    }
+
     void paint(juce::Graphics& g) override
     {
         auto b = getLocalBounds().toFloat();

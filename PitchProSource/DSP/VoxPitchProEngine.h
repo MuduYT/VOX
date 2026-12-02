@@ -165,6 +165,11 @@ public:
         preHpf.makeHighPass(sampleRate, 60.0, 0.707);
         preLpf.makeLowPass(sampleRate, 1300.0, 0.707);
         smoothCoeff = static_cast<float>(std::exp(-1.0 / (0.008 * sampleRate)));
+        // A short equal-power-style hand-off prevents a discontinuity when the
+        // voiced gate, a correction target or bypass changes at block edges.
+        // This is deliberately independent from Retune Speed: hard tune may be
+        // fast, but the renderer must never jump from dry to an empty grain.
+        renderBlendCoeff = static_cast<float>(std::exp(-1.0 / (0.012 * sampleRate)));
         vibSlowSmooth = static_cast<float>(std::exp(-1.0 / (0.085 * sampleRate))); // ~2 Hz trend for Natural Vibrato!
         throatFilter.reset();
 
@@ -213,6 +218,8 @@ public:
         activeMidiNote = -1;
         smoothedOutLin = 1.0f;
         smoothedMix    = 1.0f;
+        smoothedPsolaBlend = 0.0f;
+        smoothedBypassBlend = 1.0f;
 
         meterInputMidi.store(0.0f, std::memory_order_relaxed);
         meterTargetMidi.store(0.0f, std::memory_order_relaxed);
@@ -364,15 +371,6 @@ public:
             const float dryL = inRing[0][static_cast<size_t>(dryIdx)];
             const float dryR = inRing[1][static_cast<size_t>(dryIdx)];
 
-            if (p.bypass)
-            {
-                channels[0][i] = dryL;
-                if (chCount > 1) channels[1][i] = dryR;
-                writePos = (writePos + 1) & kRingMask;
-                ++totalSamples;
-                continue;
-            }
-
             // 1. Periodic YIN Pitch Analysis
             if (++hopCounter >= analysisHop)
             {
@@ -512,9 +510,11 @@ public:
             const bool anyFormantOrPitch = (std::abs(voiceRatio - 1.0f) > 0.002f)
                                         || (std::abs(grainReadRate - 1.0f) > 0.008f);
             const float psolaBlend = anyFormantOrPitch ? voicedWet : 0.0f;
+            smoothedPsolaBlend = renderBlendCoeff * smoothedPsolaBlend
+                               + (1.0f - renderBlendCoeff) * psolaBlend;
 
-            float wetL = dryL * (1.0f - psolaBlend) + leadL * psolaBlend;
-            float wetR = dryR * (1.0f - psolaBlend) + leadR * psolaBlend;
+            float wetL = dryL * (1.0f - smoothedPsolaBlend) + leadL * smoothedPsolaBlend;
+            float wetR = dryR * (1.0f - smoothedPsolaBlend) + leadR * smoothedPsolaBlend;
 
             // 4. Optional 2-Voice Diatonic Harmony / Octave Layer
             if (p.harmMix > 0.005f && (p.harm1Interval > 0 || p.harm2Interval > 0))
@@ -550,8 +550,13 @@ public:
             smoothedOutLin = smoothCoeff * smoothedOutLin + (1.0f - smoothCoeff) * targetOutLin;
             smoothedMix    = smoothCoeff * smoothedMix    + (1.0f - smoothCoeff) * targetMix;
 
-            float outL = ((1.0f - smoothedMix) * dryL + smoothedMix * wetL) * smoothedOutLin;
-            float outR = ((1.0f - smoothedMix) * dryR + smoothedMix * wetR) * smoothedOutLin;
+            const float processedL = ((1.0f - smoothedMix) * dryL + smoothedMix * wetL) * smoothedOutLin;
+            const float processedR = ((1.0f - smoothedMix) * dryR + smoothedMix * wetR) * smoothedOutLin;
+            const float bypassTarget = p.bypass ? 1.0f : 0.0f;
+            smoothedBypassBlend = renderBlendCoeff * smoothedBypassBlend
+                                + (1.0f - renderBlendCoeff) * bypassTarget;
+            float outL = dryL * smoothedBypassBlend + processedL * (1.0f - smoothedBypassBlend);
+            float outR = dryR * smoothedBypassBlend + processedR * (1.0f - smoothedBypassBlend);
             if (!std::isfinite(outL)) outL = 0.0f;
             if (!std::isfinite(outR)) outR = 0.0f;
 
@@ -953,9 +958,12 @@ private:
     float voicedConfidence = 0.0f;
     float smoothedVoiced = 0.0f;
     float smoothCoeff = 0.995f;
+    float renderBlendCoeff = 0.998f;
     float vibSlowSmooth = 0.9995f;
     float smoothedOutLin = 1.0f;
     float smoothedMix = 1.0f;
+    float smoothedPsolaBlend = 0.0f;
+    float smoothedBypassBlend = 1.0f;
     double vibPhase = 0.0;
 
     std::array<bool, 128> heldMidiNotes {};

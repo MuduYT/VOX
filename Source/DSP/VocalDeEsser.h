@@ -81,6 +81,8 @@ public:
         lastFreqHz = -1.0f;
         lastShape = -1;
         meterGrDb.store(0.0f, std::memory_order_relaxed);
+        meterSibilanceDb.store(-96.0f, std::memory_order_relaxed);
+        meterBodyDb.store(-96.0f, std::memory_order_relaxed);
     }
 
     void process(float* const* channels, int numChannels, int numSamples, const Params& p) noexcept
@@ -109,6 +111,8 @@ public:
             smoothedGainLin = 1.0f;
             grEnvDb = 0.0f;
             meterGrDb.store(0.0f, std::memory_order_relaxed);
+            meterSibilanceDb.store(-96.0f, std::memory_order_relaxed);
+            meterBodyDb.store(-96.0f, std::memory_order_relaxed);
             return;
         }
 
@@ -249,11 +253,23 @@ public:
         }
 
         meterGrDb.store(maxGrBlock, std::memory_order_relaxed);
+        meterSibilanceDb.store(linToDbF(sibEnv), std::memory_order_relaxed);
+        meterBodyDb.store(linToDbF(bodyEnv), std::memory_order_relaxed);
     }
 
     float getGainReductionDb() const noexcept
     {
         return meterGrDb.load(std::memory_order_relaxed);
+    }
+
+    float getSibilanceLevelDb() const noexcept
+    {
+        return meterSibilanceDb.load(std::memory_order_relaxed);
+    }
+
+    float getBodyLevelDb() const noexcept
+    {
+        return meterBodyDb.load(std::memory_order_relaxed);
     }
 
 private:
@@ -292,6 +308,8 @@ private:
     BiquadFilter lrLp1, lrLp2, lrHp1, lrHp2;
 
     std::atomic<float> meterGrDb { 0.0f };
+    std::atomic<float> meterSibilanceDb { -96.0f };
+    std::atomic<float> meterBodyDb { -96.0f };
 };
 
 } // namespace voxdsp
