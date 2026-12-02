@@ -100,7 +100,7 @@ private:
     // ==================== 4. FET 1176 ====================
     juce::ToggleButton fetBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fetBypAtt;
-    voxgui::AnalogVUMeter fetVuMeter { "1176 FET LIMITER", true };
+    voxgui::AnalogVUMeter fetVuMeter { "FET-76 LIMITER", true };
     LabeledChoice fetRevChoice, fetScHpfChoice;
     LabeledKnob fetInputKnob, fetOutputKnob, fetAttackKnob, fetReleaseKnob, fetMixKnob;
     std::array<juce::ToggleButton, 5> fetRatioBtns {
@@ -111,7 +111,7 @@ private:
     // ==================== 5. FAIRCHILD 660 ====================
     juce::ToggleButton fcBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fcBypAtt;
-    voxgui::AnalogVUMeter fcVuMeter { "FAIRCHILD 660 VARI-MU", false };
+    voxgui::AnalogVUMeter fcVuMeter { "VARI-660 TUBE LIMITER", false };
     LabeledChoice fcTcChoice;
     LabeledKnob fcInputKnob, fcThreshKnob, fcBiasKnob, fcMakeupKnob;
 

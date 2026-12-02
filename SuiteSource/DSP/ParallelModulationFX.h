@@ -8,42 +8,46 @@ namespace apexdsp
 {
 
 // Internal Parallel Modulation FX Bus:
-// 1. Studio Doubler / MicroShift (H3000-inspired dual pitch-detuned Haas thickener)
-// 2. Versatile 4-Mode Vintage Hardware Chorus:
-//    - Mode 0: Juno-60 BBD I+II (Warm BBD triangle quadrature stereo chorus)
-//    - Mode 1: SDD-320 Dimension D (Cross-mixed motionless 3D vocal widener)
-//    - Mode 2: Boss CE-1 Analog Lush (Rich warm pre-emphasized sine chorus)
+// 1. Studio Micro-Doubler (Dual cross-detuned Haas vocal widener with Cubic Hermite interpolation)
+// 2. Versatile 4-Mode Vintage Hardware Chorus (Zero-click phase accumulators + Cubic Hermite BBD read):
+//    - Mode 0: BBD-60 I+II (Warm BBD triangle quadrature stereo chorus)
+//    - Mode 1: Dim-D 320 (Cross-mixed motionless 3D vocal widener with independent LFO phase!)
+//    - Mode 2: Analog CE Lush (Rich warm pre-emphasized sine chorus)
 //    - Mode 3: Tri-Chorus Ensemble (3-phase 120-deg lush stereo cloud)
 class ParallelModulationFX
 {
 public:
     struct Params
     {
-        // Studio Doubler
         bool dblBypass = false;
-        float dblSend = 0.18f;      // 0.0..1.0 parallel send level
-        float dblDetune = 0.45f;    // 0.0..1.0 (~2..16 cents micro-pitch spread)
-        float dblDelayMs = 14.0f;   // 5..35 ms Haas pocket
-        float dblWidth = 0.90f;     // 0.0..1.0 stereo spread
+        float dblSend = 0.18f;
+        float dblDetune = 0.45f;
+        float dblDelayMs = 14.0f;
+        float dblWidth = 0.90f;
 
-        // Vintage Multi-Mode Chorus
         bool chrBypass = false;
-        int chrMode = 1;            // 0=Juno BBD, 1=Dimension D, 2=CE-1 Lush, 3=Tri-Chorus
-        float chrSend = 0.15f;      // 0.0..1.0 parallel send level
-        float chrRateHz = 0.65f;    // 0.1..5.0 Hz
-        float chrDepth = 0.50f;     // 0.0..1.0
-        float chrWarmth = 0.45f;    // 0.0 (Bright 14k) .. 1.0 (Warm Vintage BBD 3.5k)
-        float chrWidth = 1.0f;      // 0.0..1.0
+        int chrMode = 1;
+        float chrSend = 0.15f;
+        float chrRateHz = 0.65f;
+        float chrDepth = 0.50f;
+        float chrWarmth = 0.45f;
+        float chrWidth = 1.0f;
     };
 
     void prepare(double newSampleRate) noexcept
     {
         sampleRate = std::max(newSampleRate, 8000.0);
-        maxDelaySamples = static_cast<int>(sampleRate * 0.100) + 16; // 100 ms buffer
+        maxDelaySamples = static_cast<int>(sampleRate * 0.100) + 24;
         dblBufL.assign(static_cast<size_t>(maxDelaySamples), 0.0f);
         dblBufR.assign(static_cast<size_t>(maxDelaySamples), 0.0f);
         chrBufL.assign(static_cast<size_t>(maxDelaySamples), 0.0f);
         chrBufR.assign(static_cast<size_t>(maxDelaySamples), 0.0f);
+
+        dblHp.makeHighPass(sampleRate, 185.0, 0.707);
+        dblLp.makeLowPass(sampleRate, 8200.0, 0.707);
+        chrHp.makeHighPass(sampleRate, 150.0, 0.707);
+        paramSmooth = static_cast<float>(std::exp(-1.0 / (0.025 * sampleRate)));
+
         reset();
     }
 
@@ -57,11 +61,14 @@ public:
         dblPhaseA = 0.0;
         dblPhaseB = 0.37;
         chrPhase = 0.0;
+        dimPhase = 0.0;
+        smoothedDblMs = 14.0f;
+        smoothedWarmth = -1.0f;
+        firstBlock = true;
         dblHp.reset(); dblLp.reset();
         chrHp.reset(); chrLp.reset();
     }
 
-    // Accumulates parallel stereo return into wetAccumL / wetAccumR from dryLeadL / dryLeadR
     void processParallel(const float* dryL, const float* dryR,
                          float* wetAccumL, float* wetAccumR,
                          int numSamples, const Params& p, float macroWidthMul = 1.0f) noexcept
@@ -75,22 +82,30 @@ public:
         if (effDblSend <= 0.001f && effChrSend <= 0.001f)
             return;
 
-        // Doubler vocal-pocket filters (rolls off sub mud <180Hz and harsh sibilance >8.5kHz!)
-        dblHp.makeHighPass(sampleRate, 185.0, 0.707);
-        dblLp.makeLowPass(sampleRate, 8200.0, 0.707);
+        if (firstBlock)
+        {
+            smoothedDblMs = p.dblDelayMs;
+            firstBlock = false;
+        }
 
-        // Chorus vintage BBD warmth filters
-        chrHp.makeHighPass(sampleRate, 150.0, 0.707);
-        const double bbdCutoff = 14000.0 * std::pow(3200.0 / 14000.0, std::clamp(static_cast<double>(p.chrWarmth), 0.0, 1.0));
-        chrLp.makeLowPass(sampleRate, bbdCutoff, 0.707);
+        const float targetWarmth = std::clamp(p.chrWarmth, 0.0f, 1.0f);
+        if (std::abs(targetWarmth - smoothedWarmth) > 0.004f)
+        {
+            smoothedWarmth = (smoothedWarmth < 0.0f) ? targetWarmth : (0.75f * smoothedWarmth + 0.25f * targetWarmth);
+            const double bbdCutoff = 14000.0 * std::pow(3200.0 / 14000.0, static_cast<double>(smoothedWarmth));
+            chrLp.makeLowPass(sampleRate, bbdCutoff, 0.707);
+        }
 
         const double dblIncA = (0.28 + 0.55 * p.dblDetune) / sampleRate;
         const double dblIncB = (0.33 + 0.62 * p.dblDetune) / sampleRate;
         const double chrInc  = std::clamp(static_cast<double>(p.chrRateHz), 0.08, 6.0) / sampleRate;
+        const double dimInc  = chrInc * 0.55; // Dedicated wrapping accumulator fixes LFO wrap click!
+        const float dblModDepth = static_cast<float>((0.0004 + 0.0024 * p.dblDetune) * sampleRate);
 
-        const float baseDblSampL = static_cast<float>(p.dblDelayMs * 0.001 * sampleRate);
-        const float baseDblSampR = static_cast<float>((p.dblDelayMs * 1.32f + 3.2f) * 0.001 * sampleRate);
-        const float dblModDepth  = static_cast<float>((0.0004 + 0.0024 * p.dblDetune) * sampleRate);
+        auto tri = [](double ph) noexcept -> float {
+            ph -= std::floor(ph);
+            return static_cast<float>(ph < 0.5 ? (4.0 * ph - 1.0) : (3.0 - 4.0 * ph));
+        };
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -98,9 +113,13 @@ public:
             const float inR = (dryR != nullptr) ? dryR[i] : inL;
             const float mono = 0.5f * (inL + inR);
 
-            // ---------------- 1. H3000 STUDIO DOUBLER ----------------
+            // ---------------- 1. STUDIO MICRO-DOUBLER ----------------
             if (effDblSend > 0.001f)
             {
+                smoothedDblMs = paramSmooth * smoothedDblMs + (1.0f - paramSmooth) * p.dblDelayMs;
+                const float baseDblSampL = static_cast<float>(smoothedDblMs * 0.001f * sampleRate);
+                const float baseDblSampR = static_cast<float>((smoothedDblMs * 1.32f + 3.2f) * 0.001f * sampleRate);
+
                 float fIn = dblHp.processSample(0, mono);
                 fIn = dblLp.processSample(0, fIn);
                 dblBufL[static_cast<size_t>(writePos)] = fIn;
@@ -109,12 +128,11 @@ public:
                 dblPhaseA += dblIncA; if (dblPhaseA >= 1.0) dblPhaseA -= 1.0;
                 dblPhaseB += dblIncB; if (dblPhaseB >= 1.0) dblPhaseB -= 1.0;
 
-                // Dual smooth saw/sine crossfaded micro-pitch modulation
                 const float modL = static_cast<float>(std::sin(2.0 * voxdsp::kPi * dblPhaseA));
                 const float modR = static_cast<float>(-std::sin(2.0 * voxdsp::kPi * dblPhaseB));
 
-                const float dL = readInterp(dblBufL, writePos, baseDblSampL + modL * dblModDepth);
-                const float dR = readInterp(dblBufR, writePos, baseDblSampR + modR * dblModDepth);
+                const float dL = readHermite(dblBufL, writePos, baseDblSampL + modL * dblModDepth);
+                const float dR = readHermite(dblBufR, writePos, baseDblSampR + modR * dblModDepth);
 
                 const float mid  = 0.5f * (dL + dR);
                 const float side = 0.5f * (dL - dR) * p.dblWidth;
@@ -127,7 +145,7 @@ public:
             {
                 float cL = chrHp.processSample(0, inL);
                 float cR = chrHp.processSample(1, inR);
-                if (p.chrMode == 2) // Boss CE-1 warm pre-saturation
+                if (p.chrMode == 2)
                 {
                     cL = std::tanh(cL * 1.35f) * 0.82f;
                     cR = std::tanh(cR * 1.35f) * 0.82f;
@@ -135,45 +153,36 @@ public:
                 chrBufL[static_cast<size_t>(writePos)] = cL;
                 chrBufR[static_cast<size_t>(writePos)] = cR;
 
-                chrPhase += chrInc;
-                if (chrPhase >= 1.0) chrPhase -= 1.0;
+                chrPhase += chrInc; if (chrPhase >= 1.0) chrPhase -= 1.0;
+                dimPhase += dimInc; if (dimPhase >= 1.0) dimPhase -= 1.0;
 
                 float outL = 0.0f, outR = 0.0f;
                 const float depth = std::clamp(p.chrDepth, 0.0f, 1.0f);
 
-                if (p.chrMode == 0) // Juno-60 BBD Triangle Quadrature
+                if (p.chrMode == 0) // BBD-60 Triangle Quadrature
                 {
-                    auto tri = [](double ph) noexcept -> float {
-                        ph -= std::floor(ph);
-                        return static_cast<float>(ph < 0.5 ? (4.0 * ph - 1.0) : (3.0 - 4.0 * ph));
-                    };
                     const float base = static_cast<float>(0.0065 * sampleRate);
                     const float span = static_cast<float>(0.0038 * depth * sampleRate);
-                    outL = readInterp(chrBufL, writePos, base + tri(chrPhase) * span);
-                    outR = readInterp(chrBufR, writePos, base + tri(chrPhase + 0.5) * span);
+                    outL = readHermite(chrBufL, writePos, base + tri(chrPhase) * span);
+                    outR = readHermite(chrBufR, writePos, base + tri(chrPhase + 0.5) * span);
                 }
-                else if (p.chrMode == 1) // Dimension D SDD-320 (Cross-phased subtle 3D motionless widener!)
+                else if (p.chrMode == 1) // Dim-D 320 Cross-Phased Motionless 3D Widener
                 {
-                    auto tri = [](double ph) noexcept -> float {
-                        ph -= std::floor(ph);
-                        return static_cast<float>(ph < 0.5 ? (4.0 * ph - 1.0) : (3.0 - 4.0 * ph));
-                    };
                     const float base = static_cast<float>(0.0078 * sampleRate);
                     const float span = static_cast<float>(0.0022 * depth * sampleRate);
-                    const float v1 = readInterp(chrBufL, writePos, base + tri(chrPhase * 0.55) * span);
-                    const float v2 = readInterp(chrBufR, writePos, base * 1.18f - tri(chrPhase * 0.55 + 0.25) * span);
-                    // Dimension D cross-feed high-pass matrix cancels pitch drift while widening stereo image!
+                    const float v1 = readHermite(chrBufL, writePos, base + tri(dimPhase) * span);
+                    const float v2 = readHermite(chrBufR, writePos, base * 1.18f - tri(dimPhase + 0.25) * span);
                     outL = v1 - 0.35f * v2;
                     outR = v2 - 0.35f * v1;
                 }
-                else if (p.chrMode == 2) // Boss CE-1 Lush Sine
+                else if (p.chrMode == 2) // Analog CE Lush Sine
                 {
                     const float base = static_cast<float>(0.0095 * sampleRate);
                     const float span = static_cast<float>(0.0048 * depth * sampleRate);
                     const float s1 = static_cast<float>(std::sin(2.0 * voxdsp::kPi * chrPhase));
                     const float s2 = static_cast<float>(std::cos(2.0 * voxdsp::kPi * chrPhase));
-                    outL = readInterp(chrBufL, writePos, base + s1 * span);
-                    outR = readInterp(chrBufR, writePos, base + s2 * span);
+                    outL = readHermite(chrBufL, writePos, base + s1 * span);
+                    outR = readHermite(chrBufR, writePos, base + s2 * span);
                 }
                 else // Tri-Chorus 3-Phase 120-deg Ensemble
                 {
@@ -182,10 +191,10 @@ public:
                     const float p0   = static_cast<float>(std::sin(2.0 * voxdsp::kPi * chrPhase));
                     const float p120 = static_cast<float>(std::sin(2.0 * voxdsp::kPi * (chrPhase + 1.0 / 3.0)));
                     const float p240 = static_cast<float>(std::sin(2.0 * voxdsp::kPi * (chrPhase + 2.0 / 3.0)));
-                    const float v0 = readInterp(chrBufL, writePos, base + p0 * span);
-                    const float v1 = readInterp(chrBufR, writePos, base * 1.12f + p120 * span);
-                    const float v2 = 0.5f * (readInterp(chrBufL, writePos, base * 1.24f + p240 * span)
-                                           + readInterp(chrBufR, writePos, base * 1.24f + p240 * span));
+                    const float v0 = readHermite(chrBufL, writePos, base + p0 * span);
+                    const float v1 = readHermite(chrBufR, writePos, base * 1.12f + p120 * span);
+                    const float v2 = 0.5f * (readHermite(chrBufL, writePos, base * 1.24f + p240 * span)
+                                           + readHermite(chrBufR, writePos, base * 1.24f + p240 * span));
                     outL = 0.65f * v0 + 0.45f * v2;
                     outR = 0.65f * v1 + 0.45f * v2;
                 }
@@ -204,23 +213,43 @@ public:
     }
 
 private:
-    float readInterp(const std::vector<float>& buf, int wPos, float delaySamples) const noexcept
+    // 4-point Cubic Hermite interpolation prevents HF dulling on modulated chorus/doubler lines
+    float readHermite(const std::vector<float>& buf, int wPos, float delaySamples) const noexcept
     {
-        delaySamples = std::clamp(delaySamples, 1.0f, static_cast<float>(maxDelaySamples - 3));
+        delaySamples = std::clamp(delaySamples, 2.0f, static_cast<float>(maxDelaySamples - 4));
         float readF = static_cast<float>(wPos) - delaySamples;
         while (readF < 0.0f)
             readF += static_cast<float>(maxDelaySamples);
-        const int i0 = static_cast<int>(readF) % maxDelaySamples;
-        const int i1 = (i0 + 1) % maxDelaySamples;
-        const float frac = readF - std::floor(readF);
-        return buf[static_cast<size_t>(i0)] * (1.0f - frac) + buf[static_cast<size_t>(i1)] * frac;
+
+        const int i1 = static_cast<int>(readF);
+        const float f = readF - static_cast<float>(i1);
+
+        const int i0 = (i1 - 1 + maxDelaySamples) % maxDelaySamples;
+        const int idx1 = i1 % maxDelaySamples;
+        const int i2 = (i1 + 1) % maxDelaySamples;
+        const int i3 = (i1 + 2) % maxDelaySamples;
+
+        const float y0 = buf[static_cast<size_t>(i0)];
+        const float y1 = buf[static_cast<size_t>(idx1)];
+        const float y2 = buf[static_cast<size_t>(i2)];
+        const float y3 = buf[static_cast<size_t>(i3)];
+
+        const float c0 = y1;
+        const float c1 = 0.5f * (y2 - y0);
+        const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * f + c2) * f + c1) * f + c0;
     }
 
     double sampleRate = 48000.0;
     int maxDelaySamples = 4800;
     int writePos = 0;
     double dblPhaseA = 0.0, dblPhaseB = 0.37;
-    double chrPhase = 0.0;
+    double chrPhase = 0.0, dimPhase = 0.0;
+    float paramSmooth = 0.999f;
+    float smoothedDblMs = 14.0f;
+    float smoothedWarmth = -1.0f;
+    bool firstBlock = true;
 
     std::vector<float> dblBufL, dblBufR;
     std::vector<float> chrBufL, chrBufR;

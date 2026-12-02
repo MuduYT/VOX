@@ -7,9 +7,9 @@
 namespace apexgui
 {
 
-// Interactive FabFilter Pro-Q 4 Style Real-Time FFT Spectrum & 6-Band Dynamic EQ Display
-// Framed inside a Vintage Studio Bezel with draggable nodes, scroll-wheel Q, live Dynamic GR shading,
-// quick 60/80/100/120 Hz Low-Cut buttons, and a Selected-Band Precision Control Strip!
+// Interactive Real-Time FFT Spectrum & 6-Band Surgical Dynamic EQ Display ("DYN-EQ 6")
+// Includes proper DAW beginChangeGesture/endChangeGesture automation support, Cleanup-macro-synced
+// node hit-testing, hover/drag frequency+dB readout badge, scroll-wheel Q, and quick Low-Cut presets.
 class ProEQ4Component : public juce::Component
 {
 public:
@@ -21,7 +21,6 @@ public:
         smoothedPreDb.fill(-90.0f);
         smoothedPostDb.fill(-90.0f);
 
-        // Quick stepped Low-Cut preset buttons (Off / 60 / 80 / 100 / 120 Hz)
         const char* lcLabels[5] = { "LC OFF", "60 Hz", "80 Hz", "100 Hz", "120 Hz" };
         const float lcFreqs[5]  = { 0.0f,     60.0f,   80.0f,   100.0f,   120.0f };
         for (int i = 0; i < 5; ++i)
@@ -29,25 +28,25 @@ public:
             auto& btn = quickLcBtns[static_cast<size_t>(i)];
             btn.setButtonText(lcLabels[i]);
             btn.setClickingTogglesState(false);
+            btn.setTooltip("Quick Vocal Low-Cut Filter Preset");
             btn.onClick = [this, i, f = lcFreqs[i]]()
             {
                 auto& apvts = proc.getAPVTS();
                 if (i == 0)
                 {
-                    setParamPlain(apvts, "eq0_en", 0.0f);
+                    setParamAtomicGesture(apvts, "eq0_en", 0.0f);
                 }
                 else
                 {
-                    setParamPlain(apvts, "eq0_en", 1.0f);
-                    setParamPlain(apvts, "eq0_shape", 0.0f); // Low-Cut
-                    setParamPlain(apvts, "eq0_freq", f);
+                    setParamAtomicGesture(apvts, "eq0_en", 1.0f);
+                    setParamAtomicGesture(apvts, "eq0_shape", 0.0f);
+                    setParamAtomicGesture(apvts, "eq0_freq", f);
                 }
                 selectBand(0);
             };
             addAndMakeVisible(btn);
         }
 
-        // Band selector pills 1..6
         for (int b = 0; b < 6; ++b)
         {
             auto& btn = bandSelBtns[static_cast<size_t>(b)];
@@ -69,7 +68,12 @@ public:
         initStripKnob(dynKnob,    dynLbl,    "DYN RANGE dB");
         initStripKnob(threshKnob, threshLbl, "DYN THRESH");
 
-        selectBand(2); // Default highlight Band 3 (500 Hz Anti-Boxy Dynamic Bell!)
+        selectBand(2);
+    }
+
+    ~ProEQ4Component() override
+    {
+        endDragGestureIfActive();
     }
 
     void tickSpectrumAndRepaint()
@@ -90,7 +94,7 @@ public:
         for (int b = 0; b < 6; ++b)
             bandSelBtns[static_cast<size_t>(b)].setToggleState(b == selectedBand, juce::dontSendNotification);
 
-        repaint();
+        repaint(graphArea.expanded(6.0f).toNearestInt());
     }
 
     void selectBand(int bandIdx)
@@ -105,11 +109,18 @@ public:
         enAtt     = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pre + "en", bandEnableBtn);
         shapeAtt  = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, pre + "shape", bandShapeBox);
         slopeAtt  = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, pre + "slope", bandSlopeBox);
-        freqAtt   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, pre + "freq", freqKnob);
-        gainAtt   = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, pre + "gain", gainKnob);
-        qAtt      = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, pre + "q", qKnob);
-        dynAtt    = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, pre + "dyn", dynKnob);
-        threshAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, pre + "thresh", threshKnob);
+        auto bindK = [&](std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>& att,
+                         const juce::String& id, juce::Slider& s)
+        {
+            att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s);
+            if (auto* rp = apvts.getParameter(id))
+                s.setDoubleClickReturnValue(true, static_cast<double>(rp->convertFrom0to1(rp->getDefaultValue())));
+        };
+        bindK(freqAtt,   pre + "freq",   freqKnob);
+        bindK(gainAtt,   pre + "gain",   gainKnob);
+        bindK(qAtt,      pre + "q",      qKnob);
+        bindK(dynAtt,    pre + "dyn",    dynKnob);
+        bindK(threshAtt, pre + "thresh", threshKnob);
 
         repaint();
     }
@@ -118,23 +129,18 @@ public:
     {
         auto b = getLocalBounds().reduced(12, 8);
         auto topRow = b.removeFromTop(28);
-        topRow.removeFromLeft(290); // Leave room for PRO-EQ 4 title on left
+        topRow.removeFromLeft(290);
         for (int i = 0; i < 5; ++i)
-        {
             quickLcBtns[static_cast<size_t>(i)].setBounds(topRow.removeFromLeft(68).reduced(2, 1));
-        }
         topRow.removeFromLeft(14);
         for (int i = 0; i < 6; ++i)
-        {
             bandSelBtns[static_cast<size_t>(i)].setBounds(topRow.removeFromLeft(66).reduced(2, 1));
-        }
 
         b.removeFromTop(6);
         auto bottomStrip = b.removeFromBottom(112);
         b.removeFromBottom(8);
         graphArea = b.toFloat();
 
-        // Layout bottom precision strip for selected band
         auto leftCtrl = bottomStrip.removeFromLeft(210);
         bandEnableBtn.setBounds(leftCtrl.removeFromTop(28).reduced(4, 2));
         leftCtrl.removeFromTop(4);
@@ -158,22 +164,19 @@ public:
 
     void paint(juce::Graphics& g) override
     {
-        // Header badge text
         g.setColour(juce::Colour(0xfff4d078));
         g.setFont(juce::FontOptions(13.5f, juce::Font::bold));
-        g.drawText("PRO-EQ 4 // DYNAMIC SPECTRUM", 18, 10, 275, 24, juce::Justification::centredLeft, false);
+        g.drawText("DYN-EQ 6 // SURGICAL SPECTRUM", 18, 10, 275, 24, juce::Justification::centredLeft, false);
 
         if (graphArea.getWidth() < 50.0f || graphArea.getHeight() < 50.0f)
             return;
 
-        // Deep Obsidian Pro-Q 4 Analyzer Screen inside recessed brass/gunmetal frame
         g.setColour(juce::Colour(0xff090b10));
         g.fillRoundedRectangle(graphArea, 6.0f);
 
         juce::Graphics::ScopedSaveState clipState(g);
         g.reduceClipRegion(graphArea.toNearestInt());
 
-        // 1. Logarithmic Frequency Grid & Vocal Zone Hints
         static constexpr float kGridFreqs[] = { 30.f, 60.f, 100.f, 200.f, 500.f, 1000.f, 2000.f, 5000.f, 10000.f };
         static const char*     kGridLbls[]  = { "30", "60", "100", "200", "500", "1k",   "2k",   "5k",   "10k" };
         g.setFont(juce::FontOptions(9.5f, juce::Font::plain));
@@ -187,7 +190,6 @@ public:
                        32, 13, juce::Justification::centred, false);
         }
 
-        // Subtle Vocal Frequency Zone Guides at Top of Display
         struct ZoneHint { float f1, f2; const char* name; };
         static constexpr ZoneHint kZones[] = {
             { 20.f,   110.f,  "SUB / RUMBLE" },
@@ -209,7 +211,6 @@ public:
                        static_cast<int>(x2 - x1), 13, juce::Justification::centred, false);
         }
 
-        // Gain dB horizontal lines (+12, +6, 0, -6, -12 dB)
         for (int db : { 12, 6, 0, -6, -12 })
         {
             const float gy = gainToY(static_cast<float>(db));
@@ -221,14 +222,10 @@ public:
                        juce::Justification::centredLeft, false);
         }
 
-        // 2. Real-Time Pre & Post FFT Spectrum Curves
         drawFftTrace(g, smoothedPreDb,  juce::Colour(0x447b889e), juce::Colour(0x107b889e));
         drawFftTrace(g, smoothedPostDb, juce::Colour(0x9948c9b0), juce::Colour(0x2648c9b0));
 
-        // 3. Evaluate Static & Live Dynamic EQ Response Curves (synced live with Cleanup Macro!)
-        const float macCleanRaw = proc.getAPVTS().getRawParameterValue("mac_cleanup")->load();
-        const float macCleanScale = (macCleanRaw <= 50.0f) ? (macCleanRaw / 50.0f)
-                                                           : (1.0f + ((macCleanRaw - 50.0f) / 50.0f) * 0.80f);
+        const float macCleanScale = getCleanupMacroScale();
         const auto eqP = proc.buildCurrentProEqParams(macCleanScale);
         const int numPts = static_cast<int>(graphArea.getWidth() / 2.5f);
         juce::Path staticCurve, dynCurve, dynFill;
@@ -244,10 +241,8 @@ public:
             for (int b = 0; b < 6; ++b)
             {
                 const auto& bp = eqP.bands[static_cast<size_t>(b)];
-                const float stDb = apexdsp::DynamicProEQ::evaluateBandMagnitudeDb(bp, fHz, 0.0f);
-                const float dyDb = apexdsp::DynamicProEQ::evaluateBandMagnitudeDb(bp, fHz, proc.getProEqBandDynDb(b));
-                sumStaticDb += stDb;
-                sumLiveDb   += dyDb;
+                sumStaticDb += apexdsp::DynamicProEQ::evaluateBandMagnitudeDb(bp, fHz, 0.0f);
+                sumLiveDb   += apexdsp::DynamicProEQ::evaluateBandMagnitudeDb(bp, fHz, proc.getProEqBandDynDb(b));
             }
 
             const float sy = gainToY(sumStaticDb);
@@ -267,7 +262,6 @@ public:
             }
         }
 
-        // Close dynamic fill back along 0dB or static line
         dynFill.lineTo(graphArea.getRight(), gainToY(0.0f));
         dynFill.lineTo(graphArea.getX(), gainToY(0.0f));
         dynFill.closeSubPath();
@@ -275,15 +269,12 @@ public:
         g.setColour(juce::Colour(0x1ff5b038));
         g.fillPath(dynFill);
 
-        // Live Dynamic Reduction Curve (Coral/Amber glow when dynamic bands act!)
         g.setColour(juce::Colour(0xddff6b4a));
         g.strokePath(dynCurve, juce::PathStrokeType(1.8f));
 
-        // Master Composite Pro-Q 4 Golden Curve
         g.setColour(juce::Colour(0xfff7cb59));
         g.strokePath(staticCurve, juce::PathStrokeType(2.4f));
 
-        // 4. Interactive Draggable Band Nodes (1..6)
         for (int b = 0; b < 6; ++b)
         {
             const auto& bp = eqP.bands[static_cast<size_t>(b)];
@@ -294,7 +285,6 @@ public:
             const float ny = isCut ? gainToY(0.0f) : gainToY(bp.gainDb);
             const bool isSel = (b == selectedBand);
 
-            // Show dynamic range whisker on nodes that have dynamic range!
             if (!isCut && std::abs(bp.dynRangeDb) > 0.1f && bp.enabled)
             {
                 const float dynTargetY = gainToY(bp.gainDb + bp.dynRangeDb);
@@ -321,31 +311,54 @@ public:
             g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
             g.drawText(juce::String(b + 1), static_cast<int>(nx - 8.0f), static_cast<int>(ny - 8.0f),
                        16, 16, juce::Justification::centred, false);
+
+            // Live floating surgical badge when dragging a band node
+            if (b == draggingBand)
+            {
+                const juce::String fStr = (bp.freqHz >= 1000.0f) ? (juce::String(bp.freqHz * 0.001f, 2) + " kHz")
+                                                                 : (juce::String(static_cast<int>(bp.freqHz)) + " Hz");
+                const juce::String gStr = isCut ? ("Q " + juce::String(bp.q, 2))
+                                                : ((bp.gainDb >= 0.0f ? "+" : "") + juce::String(bp.gainDb, 1) + " dB  |  Q " + juce::String(bp.q, 2));
+                const float bx = std::clamp(nx - 66.0f, graphArea.getX() + 6.0f, graphArea.getRight() - 138.0f);
+                const float by = (ny > graphArea.getY() + 48.0f) ? (ny - 38.0f) : (ny + 16.0f);
+                juce::Rectangle<float> pill(bx, by, 132.0f, 22.0f);
+                g.setColour(juce::Colour(0xdd10141c));
+                g.fillRoundedRectangle(pill, 4.0f);
+                g.setColour(bCol);
+                g.drawRoundedRectangle(pill, 4.0f, 1.0f);
+                g.setColour(juce::Colours::white);
+                g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+                g.drawText(fStr + "  " + gStr, pill.toNearestInt(), juce::Justification::centred, false);
+            }
         }
 
-        // Outer glass rim
         g.setColour(juce::Colour(0x44d9a441));
         g.drawRoundedRectangle(graphArea.reduced(0.5f), 6.0f, 1.2f);
     }
 
     void mouseDown(const juce::MouseEvent& e) override
     {
+        endDragGestureIfActive();
         const int hit = findNearestNode(e.position, 20.0f);
         if (hit >= 0)
         {
-            draggingBand = hit;
             selectBand(hit);
+            auto& apvts = proc.getAPVTS();
             if (e.getNumberOfClicks() >= 2)
             {
-                auto& apvts = proc.getAPVTS();
                 const juce::String id = "eq" + juce::String(hit) + "_en";
                 const bool cur = apvts.getRawParameterValue(id)->load() > 0.5f;
-                setParamPlain(apvts, id, cur ? 0.0f : 1.0f);
+                setParamAtomicGesture(apvts, id, cur ? 0.0f : 1.0f);
+                return;
             }
-        }
-        else
-        {
-            draggingBand = -1;
+
+            draggingBand = hit;
+            const juce::String pre = "eq" + juce::String(draggingBand) + "_";
+            dragFreqParam = apvts.getParameter(pre + "freq");
+            const int shape = static_cast<int>(apvts.getRawParameterValue(pre + "shape")->load());
+            dragGainParam = (shape != 0 && shape != 4) ? apvts.getParameter(pre + "gain") : nullptr;
+            if (dragFreqParam != nullptr) dragFreqParam->beginChangeGesture();
+            if (dragGainParam != nullptr) dragGainParam->beginChangeGesture();
         }
     }
 
@@ -354,20 +367,25 @@ public:
         if (draggingBand < 0)
             return;
 
-        auto& apvts = proc.getAPVTS();
-        const juce::String pre = "eq" + juce::String(draggingBand) + "_";
-        const float newFreq = static_cast<float>(xToFreq(e.position.x));
-        setParamPlain(apvts, pre + "freq", newFreq);
-
-        const int shape = static_cast<int>(apvts.getRawParameterValue(pre + "shape")->load());
-        if (shape != 0 && shape != 4) // Gain draggable for Shelf/Bell bands
+        if (dragFreqParam != nullptr)
         {
-            const float newGain = yToGain(e.position.y);
-            setParamPlain(apvts, pre + "gain", newGain);
+            const float newFreq = static_cast<float>(xToFreq(e.position.x));
+            dragFreqParam->setValueNotifyingHost(dragFreqParam->convertTo0to1(newFreq));
+        }
+        if (dragGainParam != nullptr)
+        {
+            // Account for Cleanup Macro scale on negative gains so cursor stays pinned to node!
+            const float scale = std::max(0.15f, getCleanupMacroScale());
+            const float targetVisDb = yToGain(e.position.y);
+            const float rawDb = (targetVisDb < 0.0f) ? (targetVisDb / scale) : targetVisDb;
+            dragGainParam->setValueNotifyingHost(dragGainParam->convertTo0to1(std::clamp(rawDb, -18.0f, 18.0f)));
         }
     }
 
-    void mouseUp(const juce::MouseEvent&) override { draggingBand = -1; }
+    void mouseUp(const juce::MouseEvent&) override
+    {
+        endDragGestureIfActive();
+    }
 
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
     {
@@ -379,28 +397,42 @@ public:
         auto& apvts = proc.getAPVTS();
         const juce::String qId = "eq" + juce::String(target) + "_q";
         const float curQ = apvts.getRawParameterValue(qId)->load();
-        const float nextQ = std::clamp(curQ * (1.0f + wheel.deltaY * 0.35f), 0.25f, 10.0f);
-        setParamPlain(apvts, qId, nextQ);
+        const float dir = wheel.isReversed ? -wheel.deltaY : wheel.deltaY;
+        const float nextQ = std::clamp(curQ * (1.0f + dir * 0.35f), 0.25f, 10.0f);
+        setParamAtomicGesture(apvts, qId, nextQ);
     }
 
 private:
+    float getCleanupMacroScale() const noexcept
+    {
+        const float macCleanRaw = proc.getAPVTS().getRawParameterValue("mac_cleanup")->load();
+        return (macCleanRaw <= 50.0f) ? (macCleanRaw / 50.0f)
+                                      : (1.0f + ((macCleanRaw - 50.0f) / 50.0f) * 0.80f);
+    }
+
+    void endDragGestureIfActive()
+    {
+        if (dragFreqParam != nullptr) { dragFreqParam->endChangeGesture(); dragFreqParam = nullptr; }
+        if (dragGainParam != nullptr) { dragGainParam->endChangeGesture(); dragGainParam = nullptr; }
+        draggingBand = -1;
+    }
+
     static juce::Colour getBandColour(int b) noexcept
     {
         static const juce::uint32 kCols[6] = {
-            0xffe5534b, // 1: Ruby Low-Cut
-            0xfff09336, // 2: Warm Orange Mud
-            0xfff5cb42, // 3: Gold 500Hz Anti-Box
-            0xff48c98a, // 4: Emerald Mid
-            0xff4aa8ff, // 5: Sky Presence
-            0xffc07cff  // 6: Violet Silk Air
+            0xffe5534b, 0xfff09336, 0xfff5cb42, 0xff48c98a, 0xff4aa8ff, 0xffc07cff
         };
         return juce::Colour(kCols[std::clamp(b, 0, 5)]);
     }
 
-    static void setParamPlain(juce::AudioProcessorValueTreeState& apvts, const juce::String& id, float plainVal)
+    static void setParamAtomicGesture(juce::AudioProcessorValueTreeState& apvts, const juce::String& id, float plainVal)
     {
         if (auto* p = apvts.getParameter(id))
+        {
+            p->beginChangeGesture();
             p->setValueNotifyingHost(p->convertTo0to1(plainVal));
+            p->endChangeGesture();
+        }
     }
 
     void initStripKnob(juce::Slider& s, juce::Label& l, const juce::String& title)
@@ -420,7 +452,7 @@ private:
 
     float freqToX(double fHz) const noexcept
     {
-        const double norm = std::log10(std::clamp(fHz, 20.0, 20000.0) / 20.0) / 3.0; // log10(1000) = 3
+        const double norm = std::log10(std::clamp(fHz, 20.0, 20000.0) / 20.0) / 3.0;
         return graphArea.getX() + static_cast<float>(norm) * graphArea.getWidth();
     }
 
@@ -446,7 +478,7 @@ private:
     {
         if (!graphArea.contains(pt))
             return -1;
-        const auto eqP = proc.buildCurrentProEqParams(1.0f);
+        const auto eqP = proc.buildCurrentProEqParams(getCleanupMacroScale());
         int best = -1;
         float bestD = maxDist;
         for (int b = 0; b < 6; ++b)
@@ -477,7 +509,6 @@ private:
             constexpr float invScale = 2.0f / static_cast<float>(apexdsp::SpectrumAnalyzerFIFO::kFftSize);
             for (size_t bin = 1; bin < smoothedBins.size(); ++bin)
             {
-                // Slight +3 dB/oct visual tilt like modern mixing analyzers so vocals look balanced!
                 const float mag = fftBuf[bin] * invScale;
                 const float tiltDb = 3.0f * std::log2(std::max(1.0f, static_cast<float>(bin) / 22.0f));
                 const float db = std::clamp(voxdsp::linToDbF(mag) + tiltDb, -90.0f, 6.0f);
@@ -511,7 +542,6 @@ private:
             const float frac = static_cast<float>(binF - b0);
             const float specDb = bins[static_cast<size_t>(b0)] * (1.0f - frac) + bins[static_cast<size_t>(b0 + 1)] * frac;
 
-            // Map -78..0 dBFS spectrum into analyzer screen height
             const float normY = std::clamp((-6.0f - specDb) / 72.0f, 0.0f, 1.0f);
             const float py = graphArea.getY() + 18.0f + normY * (graphArea.getHeight() - 18.0f);
 
@@ -539,6 +569,8 @@ private:
     juce::Rectangle<float> graphArea;
     int selectedBand = 2;
     int draggingBand = -1;
+    juce::RangedAudioParameter* dragFreqParam = nullptr;
+    juce::RangedAudioParameter* dragGainParam = nullptr;
 
     std::array<juce::ToggleButton, 5> quickLcBtns;
     std::array<juce::ToggleButton, 6> bandSelBtns;

@@ -8,16 +8,12 @@
 namespace voxdsp
 {
 
-// Mastering-Grade Vocal De-Esser (FabFilter Pro-DS / Weiss DS1-MK3 inspired):
+// Mastering-Grade Vocal De-Esser:
 // - ZERO biquad coefficient zipper noise:
 //     * Bell Mode (filterShape == 0): Parallel Constant-Q Bandpass Subtraction -> y = x - (1 - g) * BP(x)
-//       Exact 0 deg phase at center frequency, 100% transparent away from freqHz, sample-accurate gain!
 //     * High-Shelf Split-Band Mode (filterShape == 1): 4th-Order Linkwitz-Riley (LR4) Crossover
-//       LP4(x) + g * HP4(x) sums to 100% flat 0.00 dB all-pass at 0 dB GR, silky attenuation above freqHz!
-// - 4th-order (24 dB/oct) Sibilance Sidechain Detector + Vowel Body Reference (120-2600 Hz):
-//     * Discriminates true unvoiced sibilants ("S", "Z", "Sh", "Ts") from bright sung vowels ("ee", "ay")
-//     * Zero lisp on vowels; catches both whispered and belted "S" sounds accurately!
-// - Sample-rate-invariant attack, micro-hold (prevents chatter), adaptive release & optional 1.0 ms Lookahead!
+// - 4th-order (24 dB/oct) Sibilance Sidechain Detector + Vowel Body Reference (120-2400 Hz)
+// - True sample-rate-invariant ballistics (including slow release memory!) & lookahead-aligned S-Listen!
 class VocalDeEsser
 {
 public:
@@ -36,19 +32,15 @@ public:
         sampleRate = std::max(newSampleRate, 8000.0);
         gentleMode = isGentlePreStage;
 
-        // 1.0 ms lookahead in Mixing/Oversampled mode; 0 samples in Zero-Latency Tracking mode!
-        lookaheadSamples = enableLookahead ? std::clamp(static_cast<int>(std::round(0.0010 * sampleRate)), 0, 512) : 0;
-        const int bufLen = std::max(16, lookaheadSamples + 8);
-        delayBuf[0].assign(static_cast<size_t>(bufLen), 0.0f);
-        delayBuf[1].assign(static_cast<size_t>(bufLen), 0.0f);
-        delaySize = bufLen;
+        lookaheadSamples = enableLookahead ? std::clamp(static_cast<int>(std::round(0.0010 * sampleRate)), 0, kMaxLookahead) : 0;
+        delaySize = kBufLen;
 
-        // Sample-rate-invariant ballistics (identical feel at 44.1k, 48k, 96k, 192k, 384k!)
         const double attSec  = gentleMode ? 0.00055 : 0.00030;
         const double relFast = gentleMode ? 0.0360  : 0.0280;
         const double relSlow = gentleMode ? 0.0950  : 0.0750;
         const double bodyRel = 0.0550;
-        const double gainSmoothSec = 0.00065; // 0.65 ms zipper-free gain smoother
+        const double gainSmoothSec = 0.00065;
+        const double slowMemSec = 0.0260; // SR-invariant slow sibilance memory (~26 ms)
 
         attCoeff        = static_cast<float>(std::exp(-1.0 / std::max(1.0, attSec * sampleRate)));
         relFastCoeff    = static_cast<float>(std::exp(-1.0 / std::max(1.0, relFast * sampleRate)));
@@ -56,6 +48,7 @@ public:
         bodyAttCoeff    = static_cast<float>(std::exp(-1.0 / std::max(1.0, 0.004 * sampleRate)));
         bodyRelCoeff    = static_cast<float>(std::exp(-1.0 / std::max(1.0, bodyRel * sampleRate)));
         gainSmoothCoeff = static_cast<float>(std::exp(-1.0 / std::max(1.0, gainSmoothSec * sampleRate)));
+        slowMemCoeff    = static_cast<float>(std::exp(-1.0 / std::max(1.0, slowMemSec * sampleRate)));
         holdMaxSamples  = static_cast<int>(std::round((gentleMode ? 0.006 : 0.009) * sampleRate));
 
         scBodyLp.makeLowPass(sampleRate, 2400.0, 0.7071);
@@ -73,8 +66,10 @@ public:
         bellBp.reset();
         lrLp1.reset(); lrLp2.reset();
         lrHp1.reset(); lrHp2.reset();
-        std::fill(delayBuf[0].begin(), delayBuf[0].end(), 0.0f);
-        std::fill(delayBuf[1].begin(), delayBuf[1].end(), 0.0f);
+        delayBuf[0].fill(0.0f);
+        delayBuf[1].fill(0.0f);
+        soloDelayBuf[0].fill(0.0f);
+        soloDelayBuf[1].fill(0.0f);
         delayWritePos = 0;
 
         sibEnv = 0.0f;
@@ -84,6 +79,7 @@ public:
         smoothedGainLin = 1.0f;
         holdCounter = 0;
         lastFreqHz = -1.0f;
+        lastShape = -1;
         meterGrDb.store(0.0f, std::memory_order_relaxed);
     }
 
@@ -96,7 +92,6 @@ public:
 
         if (p.bypass)
         {
-            // Keep lookahead alignment seamless when bypassed!
             if (lookaheadSamples > 0)
             {
                 for (int i = 0; i < numSamples; ++i)
@@ -105,6 +100,7 @@ public:
                     for (int ch = 0; ch < chCount; ++ch)
                     {
                         delayBuf[ch][static_cast<size_t>(delayWritePos)] = channels[ch][i];
+                        soloDelayBuf[ch][static_cast<size_t>(delayWritePos)] = 0.0f;
                         channels[ch][i] = delayBuf[ch][static_cast<size_t>(rPos)];
                     }
                     delayWritePos = (delayWritePos + 1) % delaySize;
@@ -116,22 +112,15 @@ public:
             return;
         }
 
-        // Update frequency-dependent filters ONLY when freqHz actually changes (zero per-sample jitter!)
         const float clampedFreq = std::clamp(p.freqHz, 3000.0f, static_cast<float>(sampleRate * 0.42));
         if (std::abs(clampedFreq - lastFreqHz) > 0.5f)
         {
             lastFreqHz = clampedFreq;
-
-            // 4th-order cascaded sibilance sidechain bandpass (24 dB/oct selectivity!)
             const double scQ = gentleMode ? 1.55 : 1.35;
             scBp1.makeBandPass(sampleRate, clampedFreq, scQ);
             scBp2.makeBandPass(sampleRate, clampedFreq, scQ);
-
-            // Focused Bell subtraction filter (exact unity gain & 0 deg phase at clampedFreq!)
             bellBp.makeBandPass(sampleRate, clampedFreq, gentleMode ? 1.95 : 1.65);
 
-            // 4th-Order Linkwitz-Riley (LR4 = two cascaded Q=0.7071 Butterworth stages)
-            // Crossover set slightly below center freq so the entire sibilant band sits cleanly in HP4!
             const double xoverFreq = std::clamp(static_cast<double>(clampedFreq) * 0.78, 2200.0, sampleRate * 0.40);
             lrLp1.makeLowPass(sampleRate, xoverFreq, 0.70710678);
             lrLp2.makeLowPass(sampleRate, xoverFreq, 0.70710678);
@@ -140,13 +129,20 @@ public:
         }
 
         const bool splitShelfMode = (p.filterShape == 1);
+        if (lastShape != p.filterShape)
+        {
+            lastShape = p.filterShape;
+            bellBp.reset();
+            lrLp1.reset(); lrLp2.reset();
+            lrHp1.reset(); lrHp2.reset();
+        }
+
         const float maxRange = std::clamp(p.maxRangeDb, 0.0f, 16.0f);
         const float ratioSlope = gentleMode ? 0.65f : 0.86f;
         float maxGrBlock = 0.0f;
 
         for (int i = 0; i < numSamples; ++i)
         {
-            // 1. Feed un-delayed audio into 4th-order Sibilance & Vowel-Body Sidechain Detectors!
             float sibPeak = 0.0f;
             float bodyPeak = 0.0f;
             float soloOut[2] = { 0.0f, 0.0f };
@@ -164,7 +160,6 @@ public:
                 bodyPeak = std::max(bodyPeak, std::abs(body));
             }
 
-            // 2. Smooth Sidechain Envelopes
             if (sibPeak > sibEnv)
                 sibEnv = attCoeff * sibEnv + (1.0f - attCoeff) * sibPeak;
             else
@@ -175,19 +170,13 @@ public:
             else
                 bodyEnv = bodyRelCoeff * bodyEnv + (1.0f - bodyRelCoeff) * bodyPeak;
 
-            // 3. Spectral Sibilance Classifier (Protects Open Vowels, Catches Quiet & Loud "S/Sh/Ts"!)
             float desiredGrDb = 0.0f;
             if (maxRange > 0.01f && sibEnv > 1.0e-6f)
             {
                 const float sibDb  = linToDbF(sibEnv);
                 const float bodyDb = linToDbF(bodyEnv);
-
-                // Spectral ratio: true sibilants ("S/Sh") have strong HF relative to 120-2400 Hz vowel body;
-                // open vowels ("ah/ee") have bodyDb >> sibDb by 12-25 dB!
                 const float sibToBodyDb = sibDb - bodyDb;
-                // Vowel protection gate: smoothly attenuates trigger when vowel body dominates by >16 dB
                 const float vowelGuard = std::clamp((sibToBodyDb + 17.5f) / 9.5f, 0.0f, 1.0f);
-                // Relative dominance boost helps catch quiet whispered sibilants naturally
                 const float relBoostDb = std::clamp((sibToBodyDb + 6.0f) * 0.35f, -3.5f, 6.5f);
 
                 const float overDb = (sibDb + relBoostDb) - p.thresholdDb;
@@ -200,7 +189,6 @@ public:
                 }
             }
 
-            // 4. Micro-Hold + Adaptive Dual-Stage Release (prevents flutter on long "Sssss" tails!)
             if (desiredGrDb > grEnvDb)
             {
                 grEnvDb = attCoeff * grEnvDb + (1.0f - attCoeff) * desiredGrDb;
@@ -217,51 +205,46 @@ public:
                 grEnvDb = relC * grEnvDb + (1.0f - relC) * desiredGrDb;
             }
 
-            slowGrMemDb = 0.9992f * slowGrMemDb + 0.0008f * grEnvDb;
+            slowGrMemDb = slowMemCoeff * slowGrMemDb + (1.0f - slowMemCoeff) * grEnvDb;
 
             const float targetGainLin = dbToLinF(-std::max(0.0f, grEnvDb));
             smoothedGainLin = gainSmoothCoeff * smoothedGainLin + (1.0f - gainSmoothCoeff) * targetGainLin;
             maxGrBlock = std::max(maxGrBlock, grEnvDb);
 
-            // 5. Lookahead Delay Alignment on Audio Path
             float aligned[2] = { channels[0][i], (chCount > 1) ? channels[1][i] : 0.0f };
+            float alignedSolo[2] = { soloOut[0], soloOut[1] };
             if (lookaheadSamples > 0)
             {
                 const int rPos = (delayWritePos - lookaheadSamples + delaySize) % delaySize;
                 for (int ch = 0; ch < chCount; ++ch)
                 {
                     delayBuf[ch][static_cast<size_t>(delayWritePos)] = aligned[ch];
+                    soloDelayBuf[ch][static_cast<size_t>(delayWritePos)] = soloOut[ch];
                     aligned[ch] = delayBuf[ch][static_cast<size_t>(rPos)];
+                    alignedSolo[ch] = soloDelayBuf[ch][static_cast<size_t>(rPos)];
                 }
                 delayWritePos = (delayWritePos + 1) % delaySize;
             }
 
-            if (p.listenSolo)
-            {
-                for (int ch = 0; ch < chCount; ++ch)
-                    channels[ch][i] = soloOut[ch] * 1.8f;
-                continue;
-            }
-
-            // 6. Zero-Zipper Phase-Coherent Gain Application!
             for (int ch = 0; ch < chCount; ++ch)
             {
                 const float x = aligned[ch];
+                float processed = x;
                 if (splitShelfMode)
                 {
-                    // LR4 Split-Band High-Shelf: LP4(x) + HP4(x) is 100% flat all-pass at g = 1.0!
                     float lo = lrLp1.processSample(ch, x);
                     lo = lrLp2.processSample(ch, lo);
                     float hi = lrHp1.processSample(ch, x);
                     hi = lrHp2.processSample(ch, hi);
-                    channels[ch][i] = lo + hi * smoothedGainLin;
+                    processed = lo + hi * smoothedGainLin;
                 }
                 else
                 {
-                    // Constant-Q Focused Bell Subtraction: y = x - (1 - g) * BP(x)
                     const float bp = bellBp.processSample(ch, x);
-                    channels[ch][i] = x - (1.0f - smoothedGainLin) * bp;
+                    processed = x - (1.0f - smoothedGainLin) * bp;
                 }
+
+                channels[ch][i] = p.listenSolo ? (alignedSolo[ch] * 1.8f) : processed;
             }
         }
 
@@ -288,6 +271,7 @@ private:
     float bodyAttCoeff = 0.98f;
     float bodyRelCoeff = 0.999f;
     float gainSmoothCoeff = 0.95f;
+    float slowMemCoeff = 0.9992f;
 
     float sibEnv = 0.0f;
     float bodyEnv = 0.0f;
@@ -295,8 +279,12 @@ private:
     float slowGrMemDb = 0.0f;
     float smoothedGainLin = 1.0f;
     float lastFreqHz = -1.0f;
+    int lastShape = -1;
 
-    std::array<std::vector<float>, 2> delayBuf;
+    static constexpr int kMaxLookahead = 512;
+    static constexpr int kBufLen       = 528;
+    std::array<std::array<float, kBufLen>, 2> delayBuf {};
+    std::array<std::array<float, kBufLen>, 2> soloDelayBuf {};
 
     BiquadFilter scBp1, scBp2;
     BiquadFilter scBodyLp, scBodyHp;

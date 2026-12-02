@@ -6,10 +6,10 @@
 namespace apexdsp
 {
 
-// Syrup-inspired "Auto-Vocal-Analyze" Engine:
-// Listens to ~2.8 seconds of incoming vocal audio, measures active vocal RMS, noise floor,
-// mud energy (200-320 Hz), boxy energy (450-600 Hz), and sibilance energy (6-10 kHz),
-// then computes tailored parameter sweet spots for Input Gain, Gate, Pro-EQ, De-Esser & Compressors!
+// Smart "Auto-Vocal-Analyze" Engine (Lock-Free & Real-Time Safe):
+// Listens to ~2.6 seconds of incoming vocal audio on the audio thread, measures active vocal RMS,
+// noise floor, mud energy (200-320 Hz), boxy energy (450-600 Hz), and sibilance energy (6-10 kHz),
+// then computes tailored parameter sweet spots for Input Gain, Gate, Dyn-EQ, De-Esser & Compressors.
 class AutoVocalAnalyzer
 {
 public:
@@ -30,41 +30,29 @@ public:
         mudBp.makeBandPass(sampleRate, 250.0, 1.4);
         boxBp.makeBandPass(sampleRate, 500.0, 2.0);
         sibBp.makeBandPass(sampleRate, 7200.0, 1.5);
-        reset();
+        resetAudioState();
+        startRequested.store(false, std::memory_order_relaxed);
+        analyzing.store(false, std::memory_order_relaxed);
+        resultReady.store(false, std::memory_order_relaxed);
+        progress.store(0.0f, std::memory_order_relaxed);
     }
 
     void reset() noexcept
     {
+        startRequested.store(false, std::memory_order_relaxed);
         analyzing.store(false, std::memory_order_relaxed);
         resultReady.store(false, std::memory_order_relaxed);
         progress.store(0.0f, std::memory_order_relaxed);
-        samplesCollected = 0;
-        activeSumSq = 0.0;
-        mudSumSq = 0.0;
-        boxSumSq = 0.0;
-        sibSumSq = 0.0;
-        activeCount = 0;
-        minBlockRmsDb = 0.0f;
-        mudBp.reset();
-        boxBp.reset();
-        sibBp.reset();
+        resetAudioState();
     }
 
+    // Called from GUI thread: sets atomic flag only (zero data race with audio thread!)
     void startAnalysis() noexcept
     {
-        samplesCollected = 0;
-        activeSumSq = 0.0;
-        mudSumSq = 0.0;
-        boxSumSq = 0.0;
-        sibSumSq = 0.0;
-        activeCount = 0;
-        minBlockRmsDb = -30.0f;
-        mudBp.reset();
-        boxBp.reset();
-        sibBp.reset();
         resultReady.store(false, std::memory_order_relaxed);
         progress.store(0.01f, std::memory_order_relaxed);
-        analyzing.store(true, std::memory_order_release);
+        analyzing.store(true, std::memory_order_relaxed);
+        startRequested.store(true, std::memory_order_release);
     }
 
     bool isAnalyzing() const noexcept { return analyzing.load(std::memory_order_relaxed); }
@@ -80,10 +68,16 @@ public:
 
     void feedInputBlock(const float* ch0, const float* ch1, int numSamples) noexcept
     {
+        if (startRequested.exchange(false, std::memory_order_acq_rel))
+        {
+            resetAudioState();
+            analyzing.store(true, std::memory_order_release);
+        }
+
         if (!analyzing.load(std::memory_order_acquire) || ch0 == nullptr || numSamples <= 0)
             return;
 
-        const int targetSamples = static_cast<int>(sampleRate * 2.6); // ~2.6 sec capture window
+        const int targetSamples = static_cast<int>(sampleRate * 2.6);
         double blockSq = 0.0;
 
         for (int i = 0; i < numSamples; ++i)
@@ -96,7 +90,6 @@ public:
             const float b = boxBp.processSample(0, x);
             const float s = sibBp.processSample(0, x);
 
-            // Count active vocal frames above -52 dBFS so pauses don't skew vocal level!
             if (std::abs(x) > 0.0025f)
             {
                 activeSumSq += x2;
@@ -108,8 +101,11 @@ public:
         }
 
         const float blockRmsDb = voxdsp::linToDbF(static_cast<float>(std::sqrt(blockSq / numSamples)));
-        if (blockRmsDb > -85.0f)
+        if (blockRmsDb > -85.0f && blockRmsDb < -28.0f)
+        {
             minBlockRmsDb = std::min(minBlockRmsDb, blockRmsDb);
+            hasQuietBlock = true;
+        }
 
         samplesCollected += numSamples;
         progress.store(std::clamp(static_cast<float>(samplesCollected) / std::max(1, targetSamples), 0.0f, 1.0f),
@@ -125,12 +121,26 @@ public:
     }
 
 private:
+    void resetAudioState() noexcept
+    {
+        samplesCollected = 0;
+        activeSumSq = 0.0;
+        mudSumSq = 0.0;
+        boxSumSq = 0.0;
+        sibSumSq = 0.0;
+        activeCount = 0;
+        minBlockRmsDb = 0.0f;
+        hasQuietBlock = false;
+        mudBp.reset();
+        boxBp.reset();
+        sibBp.reset();
+    }
+
     void finalizeSettings() noexcept
     {
         SuggestedSettings res;
         if (activeCount < 256)
         {
-            // Almost silent input -> keep safe studio defaults
             latestResult = res;
             return;
         }
@@ -140,15 +150,19 @@ private:
         const float boxRmsDb = voxdsp::linToDbF(static_cast<float>(std::sqrt(boxSumSq / activeCount)));
         const float sibRmsDb = voxdsp::linToDbF(static_cast<float>(std::sqrt(sibSumSq / activeCount)));
 
-        // Target -18.5 dBFS RMS analog sweet spot into Preamp & 1176!
         res.inputGainDb = std::clamp(-18.5f - voxRmsDb, -18.0f, 18.0f);
 
-        // Noise gate threshold safely above quietest block floor, below active vocal
-        const float calibratedFloor = minBlockRmsDb + res.inputGainDb;
-        res.gateThreshDb = std::clamp(calibratedFloor + 6.5f, -62.0f, -32.0f);
+        if (hasQuietBlock)
+        {
+            const float calibratedFloor = minBlockRmsDb + res.inputGainDb;
+            res.gateThreshDb = std::clamp(calibratedFloor + 6.5f, -62.0f, -32.0f);
+        }
+        else
+        {
+            res.gateThreshDb = -46.0f;
+        }
 
-        // Spectral ratios relative to broadband vocal RMS
-        const float mudRelDb = mudRmsDb - voxRmsDb; // Typically -12..-5 dB
+        const float mudRelDb = mudRmsDb - voxRmsDb;
         res.mudCutDb = -std::clamp((mudRelDb + 13.0f) * 0.45f, 1.5f, 5.5f);
 
         const float boxRelDb = boxRmsDb - voxRmsDb;
@@ -157,7 +171,6 @@ private:
         const float sibRelDb = sibRmsDb - voxRmsDb;
         res.deEssThreshDb = std::clamp(-18.5f + sibRelDb + 3.0f, -32.0f, -15.0f);
 
-        // Calibrated 1176 & Slow Opto/Vari-Mu sweet spots (~3-5 dB on 1176, ~2-3 dB on Slow Comp)
         res.fetInputDb = 21.5f;
         res.slowPeakRed = 4.8f;
 
@@ -168,11 +181,13 @@ private:
     int samplesCollected = 0;
     double activeSumSq = 0.0, mudSumSq = 0.0, boxSumSq = 0.0, sibSumSq = 0.0;
     int activeCount = 0;
-    float minBlockRmsDb = -30.0f;
+    float minBlockRmsDb = 0.0f;
+    bool hasQuietBlock = false;
 
     voxdsp::BiquadFilter mudBp, boxBp, sibBp;
     SuggestedSettings latestResult;
 
+    std::atomic<bool> startRequested { false };
     std::atomic<bool> analyzing { false };
     std::atomic<bool> resultReady { false };
     std::atomic<float> progress { 0.0f };

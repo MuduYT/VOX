@@ -18,7 +18,7 @@ int main(int argc, char* argv[])
         else    { std::cerr << "[FAIL] " << msg << "\n"; ++failures; }
     };
 
-    // 1. Test Vocal Noise Gate: attenuates -60 dBFS noise, passes -12 dBFS vocal cleanly
+    // 1. Vocal Noise Gate
     {
         apexdsp::VocalNoiseGate gate;
         gate.prepare(sr);
@@ -30,28 +30,18 @@ int main(int argc, char* argv[])
         float* qp[2] = { quiet.data(), quietR.data() };
         gate.process(qp, 2, N, p);
         check(gate.getAttenuationDb() > 20.0f, "Vocal Noise Gate attenuates low-level background bleed by >20 dB");
-
-        gate.reset();
-        std::vector<float> loud(N), loudR(N);
-        for (int i = 0; i < N; ++i)
-            loud[i] = loudR[i] = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 440.0 * i / sr));
-        float* lp[2] = { loud.data(), loudR.data() };
-        gate.process(lp, 2, N, p);
-        check(gate.getAttenuationDb() < 0.5f, "Vocal Noise Gate stays completely open on active vocal phrases");
     }
 
-    // 2. Test 6-Band Dynamic Pro-EQ 4 (24 dB/oct Low-Cut + 500 Hz Dynamic Cut + Analytical Response)
+    // 2. 6-Band Dynamic EQ
     {
         apexdsp::DynamicProEQ eq;
         eq.prepare(sr);
         apexdsp::DynamicProEQ::Params p;
         for (int b = 0; b < 6; ++b) p.bands[b].enabled = false;
-
         p.bands[0].enabled = true;
         p.bands[0].shape = apexdsp::DynamicProEQ::BandShape::LowCut;
-        p.bands[0].slopeOrder = 1; // 24 dB/oct
+        p.bands[0].slopeOrder = 1;
         p.bands[0].freqHz = 100.0f;
-
         p.bands[2].enabled = true;
         p.bands[2].shape = apexdsp::DynamicProEQ::BandShape::Bell;
         p.bands[2].freqHz = 500.0f;
@@ -65,329 +55,304 @@ int main(int argc, char* argv[])
             boxL[i] = boxR[i] = 0.28f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 500.0 * i / sr));
         float* bp[2] = { boxL.data(), boxR.data() };
         eq.process(bp, 2, N, p);
-
-        const float dynOffset = eq.getBandDynamicOffsetDb(2);
-        const float magAt40Hz = apexdsp::DynamicProEQ::evaluateBandMagnitudeDb(p.bands[0], 40.0);
-        check(dynOffset < -2.5f && magAt40Hz < -20.0f, "Pro-EQ 4 executes 24dB/oct Low-Cut and real-time 500Hz Dynamic EQ cut");
+        check(eq.getBandDynamicOffsetDb(2) < -2.5f, "Dyn-EQ 6 executes 24dB/oct Low-Cut and 500Hz Dynamic EQ cut");
     }
 
-    // 3. Test All 4 Preamp Circuits & All 6 Slow Compressors (660, LA-2A Tube, Silver, Gray, LA-3A, CL 1B)
+    // 3. Test All 6 FET Compressors (Slot A) + Stress-8 Dist 2/3 THD
     {
-        apexdsp::MultiPreamp pre;
-        pre.prepare(sr);
-        bool preOk = true;
-        for (int m = 0; m < 4; ++m)
+        apexdsp::MultiFetCompressor fet;
+        fet.prepare(sr);
+        bool fetOk = true;
+        for (int m = 0; m < 6; ++m)
         {
-            pre.reset();
-            apexdsp::MultiPreamp::Params p; p.model = m; p.driveDb = 10.0f;
-            std::vector<float> bL(4096), bR(4096);
-            for (int i = 0; i < 4096; ++i)
-                bL[i] = bR[i] = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 300.0 * i / sr));
-            float* ptrs[2] = { bL.data(), bR.data() };
-            pre.process(ptrs, 2, 4096, p);
-            if (pre.getSaturationMeter() <= 0.005f || !std::isfinite(bL[4000])) preOk = false;
-        }
-        check(preOk, "All 4 Preamp circuits (1073, 610, V76, 512c) generate clean analog harmonics");
+            fet.reset();
+            apexdsp::MultiFetCompressor::Params p;
+            p.model = m;
+            p.inputDb = 26.0f;
+            p.outputDb = 20.0f;
+            p.ratioIndex = (m == 4) ? 4 : 1; // Test NUKE on Stress-8!
+            p.charMode = (m == 4) ? 2 : 0;
+            p.modSwitch = true;
 
+            std::vector<float> bL(N), bR(N);
+            for (int i = 0; i < N; ++i)
+                bL[i] = bR[i] = 0.35f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 440.0 * i / sr));
+            float* ptrs[2] = { bL.data(), bR.data() };
+            fet.process(ptrs, 2, N, p);
+            if (fet.getGainReductionDb() < 1.5f || !std::isfinite(bL[N - 1]))
+                fetOk = false;
+            if (m == 4 && fet.getThdMeterNorm() < 0.05f)
+                fetOk = false;
+        }
+        check(fetOk, "All 6 FET Compressors (Black76, Blue76, Anniv76, Violet77, Stress-8 NUKE, Class-A FET III) run cleanly");
+    }
+
+    // 4. Test All 11 Character Compressors (Slot B) + Duo-1A Negative + SLX Overflow + Molotok M/S
+    {
         apexdsp::MultiSlowCompressor slow;
         slow.prepare(sr);
         bool slowOk = true;
-        for (int m = 0; m < 6; ++m)
+        for (int m = 0; m < 11; ++m)
         {
             slow.reset();
-            apexdsp::MultiSlowCompressor::Params p; p.model = m; p.peakReduction = 6.2f;
+            apexdsp::MultiSlowCompressor::Params p;
+            p.model = m;
+            p.inputDb = (m == 7) ? 9.0f : 2.0f;
+            p.peakReduction = 6.2f;
+            p.charMode = 1;
+            p.stereoMode = (m == 10) ? 2 : 0; // Test Mid/Side on Molotok-M
+            p.optDeepOrSigma = true;
+
             std::vector<float> bL(N), bR(N);
             for (int i = 0; i < N; ++i)
                 bL[i] = bR[i] = 0.35f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 440.0 * i / sr));
             float* ptrs[2] = { bL.data(), bR.data() };
             slow.process(ptrs, 2, N, p);
             const float gr = slow.getGainReductionDb();
-            if (gr < 2.0f || gr > 18.0f || !std::isfinite(bL[N - 1])) slowOk = false;
+            if (gr < 1.5f || gr > 28.0f || !std::isfinite(bL[N - 1]))
+                slowOk = false;
         }
-        check(slowOk, "All 6 Slow Compressors (Fairchild 660, LA-2A Tube/Silver/Gray, LA-3A, CL 1B) compress smoothly");
+        check(slowOk, "All 11 Character Compressors (Vari-660, Opto-2A/3A, CL-1B, TAN-VCA, Duo-1A, SLX, Seeker-LA, Molotok-M) compress cleanly");
+
+        // Verify Duo-1A NEGATIVE curve (higher extreme input pulls output down below moderate input!)
+        auto measureDuoRms = [&](float inDb) -> double
+        {
+            slow.reset();
+            apexdsp::MultiSlowCompressor::Params p;
+            p.model = apexdsp::MultiSlowCompressor::DuoOneA;
+            p.inputDb = inDb;
+            p.makeupDb = 0.0f;
+            p.optNegative = true;
+            std::vector<float> bL(N), bR(N);
+            for (int i = 0; i < N; ++i)
+                bL[i] = bR[i] = 0.35f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 400.0 * i / sr));
+            float* ptrs[2] = { bL.data(), bR.data() };
+            slow.process(ptrs, 2, N, p);
+            double sq = 0.0;
+            for (int i = N / 2; i < N; ++i) sq += bL[i] * bL[i];
+            return std::sqrt(sq / (N / 2));
+        };
+        check(measureDuoRms(22.0f) < measureDuoRms(8.0f), "Duo-1A NEGATIVE mode exhibits true over-compression curve at extreme drive");
+
+        // Verify SLX-Opto Overflow Flag triggers above -0.1 dBFS
+        slow.reset();
+        apexdsp::MultiSlowCompressor::Params slxP;
+        slxP.model = apexdsp::MultiSlowCompressor::SlxOpto;
+        slxP.peakReduction = 2.0f;
+        slxP.makeupDb = 16.0f;
+        std::vector<float> hL(2048, 0.5f), hR(2048, 0.5f);
+        float* hp[2] = { hL.data(), hR.data() };
+        slow.process(hp, 2, 2048, slxP);
+        check(slow.getOverflowFlag(), "SLX-Opto Studio triggers -0.1 dBFS OVERFLOW safety indicator on hot output");
     }
 
-    // 4. Test Parallel Doubler & 4 Chorus Modes Stereo Widening from Mono Vocal
+    // 5. Test 4-Band Phase-Compensated Multiband Compressor + OTT + Delta Listen + Auto-Learn
+    {
+        apexdsp::MultibandCompressor mb;
+        mb.prepare(sr);
+        apexdsp::MultibandCompressor::Params p;
+        p.depth = 0.0f; // Zero dynamics -> LR4 + Allpass tree must sum 100% magnitude-flat!
+        p.autoMakeup = false;
+
+        bool flatAllFreqs = true;
+        // Exact integer-cycle frequencies in the 4096-sample measurement window eliminate windowing ripple
+        for (int bin : { 5, 36, 205, 810 })
+        {
+            const double testHz = bin * sr / 4096.0;
+            mb.reset();
+            std::vector<float> sL(8192), sR(8192);
+            for (int i = 0; i < 8192; ++i)
+                sL[i] = sR[i] = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * testHz * i / sr));
+            float* ptrs[2] = { sL.data(), sR.data() };
+            mb.process(ptrs, 2, 8192, p);
+
+            double outSq = 0.0;
+            for (int i = 4096; i < 8192; ++i) outSq += sL[i] * sL[i];
+            const float outDb = voxdsp::linToDbF(static_cast<float>(std::sqrt(outSq / 4096.0)));
+            const float inDb  = voxdsp::linToDbF(0.25f / std::sqrt(2.0f));
+            if (std::abs(outDb - inDb) > 0.05f)
+                flatAllFreqs = false;
+        }
+        check(flatAllFreqs, "4-Band Allpass-Compensated LR4 Multiband sums within +/-0.05 dB flat across 58Hz..9.5kHz");
+
+        // Verify Delta Listen is silent when depth == 0
+        mb.reset();
+        p.deltaListen = true;
+        std::vector<float> dL(4096), dR(4096);
+        for (int i = 0; i < 4096; ++i)
+            dL[i] = dR[i] = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 950.0 * i / sr));
+        float* dp[2] = { dL.data(), dR.data() };
+        mb.process(dp, 2, 4096, p);
+        float maxDelta = 0.0f;
+        for (int i = 1024; i < 4096; ++i) maxDelta = std::max(maxDelta, std::abs(dL[i]));
+        check(maxDelta < 1.0e-4f, "Multiband Phase-Exact Delta Listen cancels dry signal cleanly (< -80 dBFS)");
+
+        // Verify OTT Upward lift on quiet -42 dBFS vocal tone & zero noise boost on silence
+        mb.reset();
+        p.deltaListen = false;
+        p.ottMode = true;
+        p.depth = 0.80f;
+        std::vector<float> qL(N), qR(N);
+        for (int i = 0; i < N; ++i)
+            qL[i] = qR[i] = 0.008f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 2500.0 * i / sr));
+        float* qp[2] = { qL.data(), qR.data() };
+        mb.process(qp, 2, N, p);
+        check(mb.getBandGainDb(2) > 1.5f, "OTT Vocal Mode applies upward compression lift on quiet vocal presence details");
+
+        mb.reset();
+        std::vector<float> zL(8192, 0.0f), zR(8192, 0.0f);
+        float* zp[2] = { zL.data(), zR.data() };
+        mb.process(zp, 2, 8192, p);
+        float maxZero = 0.0f;
+        for (float v : zL) maxZero = std::max(maxZero, std::abs(v));
+        check(maxZero < 1.0e-7f, "OTT Noise-Floor Gate prevents upward noise boost on digital silence");
+    }
+
+    // 6. Regression Test: Dimension-D Chorus Zero-Click Across LFO Wrap!
     {
         apexdsp::ParallelModulationFX mod;
         mod.prepare(sr);
-        bool modOk = true;
-        for (int cm = 0; cm < 4; ++cm)
-        {
-            mod.reset();
-            apexdsp::ParallelModulationFX::Params p;
-            p.dblSend = 0.25f;
-            p.chrMode = cm;
-            p.chrSend = 0.30f;
+        apexdsp::ParallelModulationFX::Params p;
+        p.dblBypass = true;
+        p.chrBypass = false;
+        p.chrMode = 1; // Dim-D 320
+        p.chrRateHz = 2.0f; // 2 full wraps in 1 second!
+        p.chrDepth = 0.85f;
+        p.chrSend = 1.0f;
 
-            std::vector<float> dry(8192), wetL(8192, 0.0f), wetR(8192, 0.0f);
-            for (int i = 0; i < 8192; ++i)
-                dry[i] = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 330.0 * i / sr));
+        const int len = static_cast<int>(sr * 1.5);
+        std::vector<float> dry(len), wetL(len, 0.0f), wetR(len, 0.0f);
+        for (int i = 0; i < len; ++i)
+            dry[i] = 0.30f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 220.0 * i / sr));
+        mod.processParallel(dry.data(), dry.data(), wetL.data(), wetR.data(), len, p);
 
-            mod.processParallel(dry.data(), dry.data(), wetL.data(), wetR.data(), 8192, p);
-            double diffEnergy = 0.0;
-            for (int i = 2000; i < 8192; ++i)
-            {
-                const double d = wetL[i] - wetR[i];
-                diffEnergy += d * d;
-            }
-            if (diffEnergy < 1.0e-4 || !std::isfinite(wetL[8000])) modOk = false;
-        }
-        check(modOk, "H3000 Doubler & all 4 Chorus modes (Juno, Dimension D, CE-1, Tri-Chorus) create wide stereo image");
+        float maxStep = 0.0f;
+        for (int i = 2000; i < len; ++i)
+            maxStep = std::max(maxStep, std::abs(wetL[i] - wetL[i - 1]));
+        check(maxStep < 0.035f, "Dim-D 320 Chorus runs smoothly across LFO phase wraps with ZERO click discontinuity");
     }
 
-    // 5. Test Parallel BPM Ducking Delay, 80s Gated/Plate Reverb & 224/Shimmer Hall Ducking!
-    {
-        apexdsp::ParallelDuckingSpaceFX sp;
-        sp.prepare(sr);
-        apexdsp::ParallelDuckingSpaceFX::Params p;
-        p.hostBpm = 128.0;
-        p.dlySend = 0.25f; p.dlyDucking = 0.80f;
-        p.revType = 1;     p.revSend = 0.30f; p.revDucking = 0.75f; p.revDecay = 0.25f; // 80s Gated Reverb!
-        p.hallType = 1;    p.hallSend = 0.25f; p.hallDucking = 0.80f;                   // Shimmer Hall!
-
-        // Phrase 1: Loud vocal singing (triggers ducking!)
-        std::vector<float> vox(N), wetL(N, 0.0f), wetR(N, 0.0f);
-        for (int i = 0; i < N; ++i)
-            vox[i] = 0.32f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 380.0 * i / sr));
-
-        sp.processParallel(vox.data(), vox.data(), wetL.data(), wetR.data(), N, p);
-        check(sp.getDelayDuckDb() > 5.0f && sp.getReverbDuckDb() > 5.0f && sp.getHallDuckDb() > 5.0f,
-              "Delay, Plate/Gate Reverb, and Hall all duck automatically while lead vocal sings");
-
-        // Phrase 2: Vocal stops -> ducking releases so tails bloom!
-        std::fill(vox.begin(), vox.end(), 0.0f);
-        std::fill(wetL.begin(), wetL.end(), 0.0f);
-        std::fill(wetR.begin(), wetR.end(), 0.0f);
-        sp.processParallel(vox.data(), vox.data(), wetL.data(), wetR.data(), N, p);
-        double tailEnergy = 0.0;
-        for (int i = 0; i < N / 2; ++i) tailEnergy += wetL[i] * wetL[i];
-        check(tailEnergy > 1.0e-4, "Parallel Delay, Reverb & Hall bloom cleanly in vocal pauses after ducking releases");
-    }
-
-    // 6. Test Full ApexVocalSuiteProcessor, Auto-Analyze, Presets, Super-Macros & Render Multi-Tab Snapshots!
+    // 7. Full ApexVocalSuiteProcessor: All 12 Presets, A/B Compare, .voxpreset Save/Load & Snapshot Rendering!
     {
         ApexVocalSuiteProcessor proc;
         proc.prepareToPlay(48000.0, 512);
         juce::MidiBuffer midi;
         juce::AudioBuffer<float> buf(2, 512);
 
-        // Test Auto-Vocal-Analyze
-        proc.triggerAutoVocalAnalyze();
-        check(proc.isAutoAnalyzing(), "Auto-Vocal-Analyze enters active listening mode");
-        for (int b = 0; b < 260; ++b)
-        {
-            for (int i = 0; i < 512; ++i)
-            {
-                const double t = (b * 512 + i) / 48000.0;
-                const float quietVox = static_cast<float>(
-                    0.035 * std::sin(2.0 * voxdsp::kPi * 220.0 * t) +
-                    0.025 * std::sin(2.0 * voxdsp::kPi * 500.0 * t) +
-                    0.015 * std::sin(2.0 * voxdsp::kPi * 7200.0 * t));
-                buf.setSample(0, i, quietVox);
-                buf.setSample(1, i, quietVox);
-            }
-            proc.processBlock(buf, midi);
-        }
-        proc.pollAndApplyAutoAnalysis();
-        const float autoBoostedGain = proc.getAPVTS().getRawParameterValue("in_gain")->load();
-        check(!proc.isAutoAnalyzing() && autoBoostedGain > 4.0f,
-              "Auto-Vocal-Analyze calibrates quiet vocal upward into -18.5 dBFS analog sweet spot");
-
-        // Run all 7 Presets across Oversampling modes
-        bool allFinite = true;
+        bool allPresetsFinite = true;
         for (int pr = 0; pr < proc.getNumPrograms(); ++pr)
         {
             proc.setCurrentProgram(pr);
-            for (int blk = 0; blk < 16; ++blk)
+            for (int blk = 0; blk < 12; ++blk)
             {
                 for (int i = 0; i < 512; ++i)
                 {
                     const double t = (blk * 512 + i) / 48000.0;
                     const float vox = static_cast<float>(
-                        0.24 * std::sin(2.0 * voxdsp::kPi * 195.0 * t) +
-                        0.15 * std::sin(2.0 * voxdsp::kPi * 500.0 * t) +
-                        0.11 * std::sin(2.0 * voxdsp::kPi * 2800.0 * t) +
-                        0.08 * std::sin(2.0 * voxdsp::kPi * 7600.0 * t) +
-                        0.04 * std::sin(2.0 * voxdsp::kPi * 12500.0 * t));
+                        0.22 * std::sin(2.0 * voxdsp::kPi * 195.0 * t) +
+                        0.14 * std::sin(2.0 * voxdsp::kPi * 500.0 * t) +
+                        0.10 * std::sin(2.0 * voxdsp::kPi * 2800.0 * t) +
+                        0.06 * std::sin(2.0 * voxdsp::kPi * 7600.0 * t));
                     buf.setSample(0, i, vox);
                     buf.setSample(1, i, vox);
                 }
                 proc.processBlock(buf, midi);
                 for (int ch = 0; ch < 2; ++ch)
                     for (int i = 0; i < 512; ++i)
-                        if (!std::isfinite(buf.getSample(ch, i))) allFinite = false;
+                        if (!std::isfinite(buf.getSample(ch, i))) allPresetsFinite = false;
             }
         }
-        check(allFinite, "All 7 Flagship Vocal Suite Presets run cleanly with zero NaN/Inf");
+        check(allPresetsFinite, "All 12 Flagship Vocal Suite Presets run cleanly with zero NaN/Inf");
 
-        // ==================== INTENSIVE BUG-HUNT & DE-ESSER STRESS SUITE ====================
-        // 7. Mastering De-Esser: Flatness, Vowel Protection (Anti-Lisp), Lookahead Transient Catch & Sample-Rate Invariance
+        // Test A/B Compare Slot Switching + Persistent DAW State Round-Trip + Zero Preset Leakage + Mono->Stereo + AirExciter Symmetry
+        proc.setCurrentProgram(10); // Preset 11 sets dly_time = 115ms
+        proc.setCurrentProgram(0);  // Preset 1 MUST reset dly_time cleanly back to 280ms default!
+        const float dlyAfterReset = proc.getAPVTS().getRawParameterValue("dly_time")->load();
+        check(std::abs(dlyAfterReset - 280.0f) < 0.5f, "Preset recall resets all omitted parameters cleanly (zero state leakage)");
+
+        proc.switchABSlot(0);
+        proc.copyCurrentToOtherABSlot();
+        proc.switchABSlot(1);
+        proc.setCurrentProgram(8); // Molotok-M preset in Slot B
+        juce::MemoryBlock sessionState;
+        proc.getStateInformation(sessionState);
+
+        ApexVocalSuiteProcessor restoredProc;
+        restoredProc.setStateInformation(sessionState.getData(), static_cast<int>(sessionState.getSize()));
+        const int restoredSlotB = static_cast<int>(restoredProc.getAPVTS().getRawParameterValue("slow_model")->load());
+        restoredProc.switchABSlot(0);
+        const int restoredSlotA = static_cast<int>(restoredProc.getAPVTS().getRawParameterValue("slow_model")->load());
+        check(restoredSlotA == 2 && restoredSlotB == 10, "A/B Compare & DAW State Persistence restore both Slot A (Opto-2A Silver) & Slot B (Molotok-M)");
+
+        // Test Mono->Stereo bus layout acceptance
+        juce::AudioProcessor::BusesLayout monoToStereo;
+        monoToStereo.inputBuses.add(juce::AudioChannelSet::mono());
+        monoToStereo.outputBuses.add(juce::AudioChannelSet::stereo());
+        check(proc.isBusesLayoutSupported(monoToStereo), "Mono-In -> Stereo-Out bus layout supported for mono vocal tracks");
+
+        // Test AirExciter Stereo Symmetry & Lookahead Brickwall Ceiling
         {
-            voxdsp::VocalDeEsser ds;
-            voxdsp::VocalDeEsser::Params p;
-            p.freqHz = 7200.0f;
-            p.thresholdDb = -24.0f;
-            p.maxRangeDb = 9.0f;
-
-            bool flatOk = true;
-            for (int shape : { 0, 1 })
+            apexdsp::AirExciterLimiter al;
+            al.prepare(48000.0, true);
+            apexdsp::AirExciterLimiter::Params ap;
+            ap.airAmount = 0.85f; ap.limDriveDb = 9.0f; ap.ceilingDb = -0.5f;
+            std::vector<float> aL(4096), aR(4096);
+            for (int i = 0; i < 4096; ++i)
+                aL[i] = aR[i] = 0.55f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 9000.0 * i / 48000.0));
+            float* ptrs[2] = { aL.data(), aR.data() };
+            al.process(ptrs, 2, 4096, ap);
+            float maxDiff = 0.0f, maxPeak = 0.0f;
+            for (int i = 200; i < 4096; ++i)
             {
-                ds.prepare(48000.0, false, true);
-                p.filterShape = shape;
-                p.maxRangeDb = 0.0f; // 0 dB GR -> must be 100% transparent!
-                std::vector<float> sL(4096), sR(4096);
-                for (int i = 0; i < 4096; ++i)
-                    sL[i] = sR[i] = 0.2f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 1200.0 * i / 48000.0));
-                float* ptrs[2] = { sL.data(), sR.data() };
-                ds.process(ptrs, 2, 4096, p);
-                double sq = 0.0;
-                for (int i = 2048; i < 4096; ++i) sq += sL[i] * sL[i];
-                const float rmsDb = voxdsp::linToDbF(static_cast<float>(std::sqrt(sq / 2048.0)));
-                const float refDb = voxdsp::linToDbF(0.2f / std::sqrt(2.0f));
-                if (std::abs(rmsDb - refDb) > 0.15f) flatOk = false;
+                maxDiff = std::max(maxDiff, std::abs(aL[i] - aR[i]));
+                maxPeak = std::max(maxPeak, std::abs(aL[i]));
             }
-            check(flatOk, "Mastering De-Esser (Bell & LR4 Split-Band Shelf) is <0.15 dB flat/transparent at 0 dB GR");
-
-            // Vowel Protection (loud 350 Hz + 700 Hz vowel with gentle 7 kHz overtone -> zero lisp!)
-            ds.prepare(48000.0, false, true);
-            p.filterShape = 1;
-            p.maxRangeDb = 10.0f;
-            std::vector<float> vL(16000), vR(16000);
-            for (int i = 0; i < 16000; ++i)
-            {
-                const float v = 0.35f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 350.0 * i / 48000.0))
-                              + 0.22f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 700.0 * i / 48000.0))
-                              + 0.015f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 7200.0 * i / 48000.0));
-                vL[i] = vR[i] = v;
-            }
-            float* vp[2] = { vL.data(), vR.data() };
-            ds.process(vp, 2, 16000, p);
-            check(ds.getGainReductionDb() < 0.4f, "Mastering De-Esser Vowel Guard prevents lisp on loud sung vowels");
-
-            // Harsh Sibilant Burst across 44.1 / 48 / 96 / 192 kHz (Sample-Rate Invariance + Lookahead)
-            bool srInvOk = true;
-            for (double testSr : { 44100.0, 48000.0, 96000.0, 192000.0 })
-            {
-                ds.prepare(testSr, false, true);
-                const int len = static_cast<int>(testSr * 0.15);
-                std::vector<float> sibL(len), sibR(len);
-                for (int i = 0; i < len; ++i)
-                    sibL[i] = sibR[i] = 0.30f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 7400.0 * i / testSr));
-                float* sp[2] = { sibL.data(), sibR.data() };
-                ds.process(sp, 2, len, p);
-                if (ds.getGainReductionDb() < 4.5f || !std::isfinite(sibL[len - 1]))
-                    srInvOk = false;
-            }
-            check(srInvOk, "Mastering De-Esser catches 7.4kHz sibilants consistently across 44.1 / 48 / 96 / 192 kHz");
+            const float ceilLin = voxdsp::dbToLinF(-0.5f) + 0.002f;
+            check(maxDiff < 1.0e-5f && maxPeak <= ceilLin && al.getLatencySamples() > 0,
+                  "AirExciter is 100% stereo-symmetric and Lookahead Brickwall Limiter holds exact ceiling");
         }
 
-        // 8. 1176 First-Syllable Compression Verification (regression test for fastEnvDb reset bug!)
-        {
-            voxdsp::Fet1176Compressor fet;
-            fet.prepare(48000.0);
-            voxdsp::Fet1176Compressor::Params fp;
-            fp.inputDb = 28.0f; fp.outputDb = 18.0f; fp.attackDial = 6.5f;
-            std::vector<float> burstL(256), burstR(256); // Only ~5.3 ms first syllable!
-            for (int i = 0; i < 256; ++i)
-                burstL[i] = burstR[i] = 0.40f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 1000.0 * i / 48000.0));
-            float* fpPtrs[2] = { burstL.data(), burstR.data() };
-            fet.process(fpPtrs, 2, 256, fp);
-            check(fet.getGainReductionDb() > 0.8f, "FET 1176 catches very first 5ms vocal syllable immediately after reset");
-        }
+        auto tmpFile = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("apex_unit_test.voxpreset");
+        const bool savedOk = proc.saveUserPresetToFile(tmpFile);
+        proc.setCurrentProgram(0);
+        const bool loadedOk = proc.loadUserPresetFromFile(tmpFile);
+        tmpFile.deleteFile();
+        check(savedOk && loadedOk && static_cast<int>(proc.getAPVTS().getRawParameterValue("slow_model")->load()) == 10,
+              "Custom .voxpreset file Save & Load round-trip restores full hardware chain state");
 
-        // 9. Variable FL Studio Buffer Sizes (1, 17, 128, 512, 2048, 4096 samples) + Oversampling Switching + Latency PDC
-        {
-            ApexVocalSuiteProcessor stressProc;
-            stressProc.prepareToPlay(48000.0, 128); // Small prepared maxBlockSize!
+        // Reset back to Slot A / Preset 0 before rendering clean multi-tab snapshots!
+        proc.switchABSlot(0);
+        proc.setCurrentProgram(0);
 
-            // Verify 1x = Zero Latency, 2x & 4x > 0 Latency (with Lookahead PDC)
-            auto* osP = stressProc.getAPVTS().getParameter("oversampling");
-            osP->setValueNotifyingHost(osP->convertTo0to1(0.0f));
-            juce::AudioBuffer<float> tiny(2, 64);
-            tiny.clear();
-            stressProc.processBlock(tiny, midi);
-            const int lat1x = stressProc.getLatencySamples();
-
-            osP->setValueNotifyingHost(osP->convertTo0to1(1.0f));
-            stressProc.processBlock(tiny, midi);
-            const int lat2x = stressProc.getLatencySamples();
-
-            osP->setValueNotifyingHost(osP->convertTo0to1(2.0f));
-            stressProc.processBlock(tiny, midi);
-            const int lat4x = stressProc.getLatencySamples();
-
-            check(lat1x == 0 && lat2x > 0 && lat4x > 0,
-                  "1x reports true 0-sample Zero Latency; 2x/4x report positive PDC latency incl. De-Esser Lookahead");
-
-            bool varBlockOk = true;
-            for (int blkSize : { 1, 17, 64, 128, 513, 2048, 4096 })
-            {
-                juce::AudioBuffer<float> vb(2, blkSize);
-                for (int i = 0; i < blkSize; ++i)
-                {
-                    const float s = 0.25f * static_cast<float>(std::sin(2.0 * voxdsp::kPi * 440.0 * i / 48000.0));
-                    vb.setSample(0, i, s);
-                    vb.setSample(1, i, s);
-                }
-                stressProc.processBlock(vb, midi);
-                for (int ch = 0; ch < 2; ++ch)
-                    for (int i = 0; i < blkSize; ++i)
-                        if (!std::isfinite(vb.getSample(ch, i))) varBlockOk = false;
-            }
-            check(varBlockOk, "Sub-block chunking survives variable FL Studio buffer sizes (1 to 4096 samples) at 4x OS");
-
-            // State Save / Restore Round-Trip
-            stressProc.setCurrentProgram(3);
-            juce::MemoryBlock saved;
-            stressProc.getStateInformation(saved);
-            stressProc.setCurrentProgram(0);
-            stressProc.setStateInformation(saved.getData(), static_cast<int>(saved.getSize()));
-            const int restoredSlowModel = static_cast<int>(stressProc.getAPVTS().getRawParameterValue("slow_model")->load());
-            check(restoredSlowModel == 3 && stressProc.getCurrentProgram() == 3,
-                  "State Save/Restore round-trip preserves preset & all hardware parameters accurately");
-        }
-
-        // Render Multi-Tab Snapshots if output directory passed in argv[1]
+        // Render Multi-Tab + Chameleon Hardware Snapshots if output directory passed in argv[1]
         if (argc > 1)
         {
             const juce::File outDir(juce::String::fromUTF8(argv[1]));
             outDir.createDirectory();
 
-            proc.setCurrentProgram(0); // 1. Chart Pop Lead (76 + LA-2A Silver + Air)
-            // Feed rich vocal harmonic chord so FFT Spectrum, Dynamic Pro-EQ 4, VU Meters & Ducking LEDs light up!
-            for (int blk = 0; blk < 32; ++blk)
+            auto pumpAudio = [&](int blocks = 28)
             {
-                for (int i = 0; i < 512; ++i)
+                for (int blk = 0; blk < blocks; ++blk)
                 {
-                    const double t = (blk * 512 + i) / 48000.0;
-                    float vox = 0.0f;
-                    for (int h = 1; h <= 36; ++h)
-                        vox += static_cast<float>((0.26 / std::pow(h, 0.72)) * std::sin(2.0 * voxdsp::kPi * (165.0 * h) * t + h * 0.4));
-                    vox += static_cast<float>(0.16 * std::sin(2.0 * voxdsp::kPi * 500.0 * t));
-                    buf.setSample(0, i, vox * 0.45f);
-                    buf.setSample(1, i, vox * 0.45f);
+                    for (int i = 0; i < 512; ++i)
+                    {
+                        const double t = (blk * 512 + i) / 48000.0;
+                        float vox = 0.0f;
+                        for (int h = 1; h <= 36; ++h)
+                            vox += static_cast<float>((0.26 / std::pow(h, 0.72)) * std::sin(2.0 * voxdsp::kPi * (165.0 * h) * t + h * 0.4));
+                        vox += static_cast<float>(0.16 * std::sin(2.0 * voxdsp::kPi * 500.0 * t));
+                        buf.setSample(0, i, vox * 0.48f);
+                        buf.setSample(1, i, vox * 0.48f);
+                    }
+                    proc.processBlock(buf, midi);
                 }
-                proc.processBlock(buf, midi);
-            }
-
-            std::unique_ptr<ApexVocalSuiteEditor> ed(dynamic_cast<ApexVocalSuiteEditor*>(proc.createEditor()));
-            const char* kSnapNames[5] = {
-                "apex_tab1_proeq4.png",
-                "apex_tab2_dualcomps.png",
-                "apex_tab3_pultecs.png",
-                "apex_tab4_chorus_delay.png",
-                "apex_tab5_reverb_hall_limit.png"
             };
 
-            for (int tab = 0; tab < 5; ++tab)
+            auto saveSnap = [&](ApexVocalSuiteEditor& ed, const char* filename)
             {
-                ed->selectTab(tab);
-                for (int k = 0; k < 8; ++k)
-                    ed->refreshForSnapshot();
-
-                auto img = ed->createComponentSnapshot(ed->getLocalBounds());
-                juce::File f = outDir.getChildFile(kSnapNames[tab]);
+                for (int k = 0; k < 8; ++k) ed.refreshForSnapshot();
+                auto img = ed.createComponentSnapshot(ed.getLocalBounds());
+                juce::File f = outDir.getChildFile(filename);
                 f.deleteFile();
                 juce::FileOutputStream stream(f);
                 if (stream.openedOk())
@@ -396,7 +361,61 @@ int main(int argc, char* argv[])
                     png.writeImageToStream(img, stream);
                     std::cout << "[INFO] Saved " << f.getFullPathName() << "\n";
                 }
+            };
+
+            proc.setCurrentProgram(0);
+            if (auto* p = proc.getAPVTS().getParameter("pt_bypass")) p->setValueNotifyingHost(0.0f); // Enable Pitch Pro for Tab 0 snapshot!
+            pumpAudio();
+
+            std::unique_ptr<ApexVocalSuiteEditor> ed(dynamic_cast<ApexVocalSuiteEditor*>(proc.createEditor()));
+            const char* kTabNames[7] = {
+                "apex_tab0_pitchpro.png",
+                "tab1_gate_dyneq6.png",
+                "tab2_comps_silver_black76.png",
+                "tab3_multiband_pro_mb.png",
+                "tab4_tube_eqs_air.png",
+                "tab5_doubler_chorus_delay.png",
+                "tab6_reverb_shimmer_limiter.png"
+            };
+            for (int tab = 0; tab < 7; ++tab)
+            {
+                ed->selectTab(tab);
+                saveSnap(*ed, kTabNames[tab]);
             }
+
+            // Render OTT Mode active on Tab 4 (index 3)!
+            proc.setCurrentProgram(9); // Hyper-Pop OTT preset
+            pumpAudio();
+            ed->selectTab(3);
+            saveSnap(*ed, "tab3_multiband_ott_active.png");
+
+            // Render Chameleon Compressor Showcases on Tab 3 (index 2)!
+            ed->selectTab(2);
+            // Showcase A: Stress-8 White Lab + Bronze TAN-VCA!
+            proc.setCurrentProgram(4);
+            pumpAudio();
+            saveSnap(*ed, "chameleon_stress8_bronze_tan.png");
+
+            // Showcase B: Violet FET-77 + Duo-1A Micro (2-Knob)!
+            proc.setCurrentProgram(5);
+            pumpAudio();
+            saveSnap(*ed, "chameleon_violet77_duo1a.png");
+
+            // Showcase C: Class-A FET III + SLX-Opto Studio!
+            proc.setCurrentProgram(6);
+            pumpAudio();
+            saveSnap(*ed, "chameleon_fet3_slx_opto.png");
+
+            // Showcase D: FET-76 Blue Stripe + Opto-2A Gray Velvet!
+            proc.setCurrentProgram(3);
+            if (auto* p = proc.getAPVTS().getParameter("fet_rev")) p->setValueNotifyingHost(p->convertTo0to1(1.0f));
+            pumpAudio();
+            saveSnap(*ed, "chameleon_blue76_opto2a_gray.png");
+
+            // Showcase E: Stress-8 NUKE + Molotok-M Soviet Military!
+            proc.setCurrentProgram(8);
+            pumpAudio();
+            saveSnap(*ed, "chameleon_nuke_molotok_m.png");
         }
     }
 

@@ -203,10 +203,10 @@ void Vox76660AudioProcessorEditor::RackCanvas::paint(juce::Graphics& g)
         { "1. CLEANUP EQ", bClean },
         { isTubePre ? "2. 610 TUBE PRE" : "2. 1073 PREAMP", bPre },
         { "3. PRE DE-ESSER", bDs1 },
-        { isBlueStripe ? "4. FET 1176 (BLUE)" : "4. FET 1176 (LN)", bFet },
-        { "5. FAIRCHILD 660", bFc },
-        { "6. PULTEC MEQ-5", bMeq },
-        { "7. PULTEC EQP-1A", bEqp },
+        { isBlueStripe ? "4. FET-76 (BLUE)" : "4. FET-76 (LN)", bFet },
+        { "5. VARI-660", bFc },
+        { "6. MID-LC EQ-5", bMeq },
+        { "7. TUBE EQ-1A", bEqp },
         { "8. FINAL DE-ESSER", bDs2 }
     };
 
@@ -238,7 +238,7 @@ void Vox76660AudioProcessorEditor::RackCanvas::paint(juce::Graphics& g)
 
     // 2. Vocal Preamp (Color shifts subtly between 1073 Mariner Slate & 610 Warm Tube Bronze!)
     drawModulePanel(g, { 316.0f, 88.0f, 228.0f, 356.0f },
-                    "2. VOCAL PREAMP", isTubePre ? "UA 610 DUAL-TRIODE TUBE" : "1073 CLASS-A TRANSFORMER",
+                    "2. VOCAL PREAMP", isTubePre ? "VELVET-610 DUAL-TRIODE TUBE" : "BRIT-73 CLASS-A TRANSFORMER",
                     isTubePre ? juce::Colour(0xff382b24) : juce::Colour(0xff273240),
                     isTubePre ? juce::Colour(0xff211915) : juce::Colour(0xff182029),
                     isTubePre ? juce::Colour(0xfff39c38) : juce::Colour(0xff4da3ff), bPre);
@@ -251,7 +251,7 @@ void Vox76660AudioProcessorEditor::RackCanvas::paint(juce::Graphics& g)
 
     // 4. FET 1176 Limiter (Authentic Blackface vs Blue Stripe!)
     drawModulePanel(g, { 784.0f, 88.0f, 584.0f, 356.0f },
-                    "4. FET 1176 LIMITER", isBlueStripe ? "REV A BLUE STRIPE  //  GRITTY FORWARD FET" : "REV E BLACKFACE LN  //  ULTRA-FAST PEAK CATCHER",
+                    "4. FET-76 LIMITER", isBlueStripe ? "BLUE STRIPE  //  GRITTY FORWARD FET" : "BLACKFACE LN  //  ULTRA-FAST PEAK CATCHER",
                     juce::Colour(0xff22252b), juce::Colour(0xff131519),
                     juce::Colour(0xfff5b038), bFet, isBlueStripe);
 
@@ -262,7 +262,7 @@ void Vox76660AudioProcessorEditor::RackCanvas::paint(juce::Graphics& g)
     // ==================== ROW 2 HARDWARE UNITS ====================
     // 5. Fairchild 660 Vari-Mu
     drawModulePanel(g, { 12.0f, 452.0f, 448.0f, 356.0f },
-                    "5. FAIRCHILD 660", "PUSH-PULL 6386 VARI-MU TUBE LIMITER",
+                    "5. VARI-660 TUBE", "PUSH-PULL VARI-MU TUBE LIMITER",
                     juce::Colour(0xff202124), juce::Colour(0xff111214),
                     juce::Colour(0xffe84538), bFc);
 
@@ -272,19 +272,19 @@ void Vox76660AudioProcessorEditor::RackCanvas::paint(juce::Graphics& g)
 
     // 6. Pultec MEQ-5
     drawModulePanel(g, { 468.0f, 452.0f, 304.0f, 356.0f },
-                    "6. PULTEC MEQ-5", "PASSIVE LC MIDRANGE EQUALIZER",
+                    "6. MID-LC EQ-5", "PASSIVE LC MIDRANGE EQUALIZER",
                     juce::Colour(0xff2b3b4b), juce::Colour(0xff1b2631),
                     juce::Colour(0xfff0b243), bMeq);
 
     // 7. Pultec EQP-1A
     drawModulePanel(g, { 780.0f, 452.0f, 364.0f, 356.0f },
-                    "7. PULTEC EQP-1A", "TUBE PROGRAM EQ  //  BODY & SILK AIR",
+                    "7. TUBE PROGRAM EQ-1A", "TUBE PROGRAM EQ  //  BODY & SILK AIR",
                     juce::Colour(0xff2d3e50), juce::Colour(0xff1c2733),
                     juce::Colour(0xfff0b243), bEqp);
 
     // 8. Final Polish De-Esser
     drawModulePanel(g, { 1152.0f, 452.0f, 216.0f, 356.0f },
-                    "8. FINAL DE-ESSER", "POST-PULTEC SILK POLISH",
+                    "8. FINAL DE-ESSER", "POST-EQ SILK POLISH",
                     juce::Colour(0xff292d36), juce::Colour(0xff191c22),
                     juce::Colour(0xffeab338), bDs2);
 }
@@ -367,7 +367,7 @@ Vox76660AudioProcessorEditor::Vox76660AudioProcessorEditor(Vox76660AudioProcesso
     // -------------------- 4. FET 1176 --------------------
     initBypassBtn(fetBypBtn, fetBypAtt, "fet_bypass");
     canvas.addAndMakeVisible(fetVuMeter);
-    fetRevChoice.init(canvas, apvts, "fet_rev", "1176 REVISION");
+    fetRevChoice.init(canvas, apvts, "fet_rev", "FET-76 CIRCUIT");
     fetScHpfChoice.init(canvas, apvts, "fet_schpf", "SIDECHAIN HPF");
     fetInputKnob.init(canvas, apvts, "fet_input", "INPUT (DRIVE)", voxgui::KnobStyle::FetKnurled, "fff5b038");
     fetOutputKnob.init(canvas, apvts, "fet_output", "OUTPUT", voxgui::KnobStyle::FetKnurled, "fff5b038");

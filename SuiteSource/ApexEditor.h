@@ -6,6 +6,8 @@
 #include "../Source/GUI/RackLookAndFeel.h"
 #include "../Source/GUI/AnalogVUMeter.h"
 #include "GUI/ProEQ4Component.h"
+#include "GUI/MultibandCompComponent.h"
+#include "../PitchProSource/GUI/PitchProComponent.h"
 
 class ApexVocalSuiteEditor : public juce::AudioProcessorEditor,
                              private juce::Timer
@@ -13,17 +15,22 @@ class ApexVocalSuiteEditor : public juce::AudioProcessorEditor,
 public:
     static constexpr int kBaseWidth  = 1440;
     static constexpr int kBaseHeight = 880;
+    static constexpr int kNumTabs    = 7;
 
     explicit ApexVocalSuiteEditor(ApexVocalSuiteProcessor&);
     ~ApexVocalSuiteEditor() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress& key) override;
     void selectTab(int tabIndex);
     void refreshForSnapshot() { timerCallback(); }
 
 private:
     void timerCallback() override;
+    void updateCompressorChameleonUI(bool forceLayout = false);
+    void savePresetDialog();
+    void loadPresetDialog();
 
     struct KnobCtrl
     {
@@ -35,6 +42,9 @@ private:
                   const juce::String& id, const juce::String& title,
                   voxgui::KnobStyle style, const juce::String& accentHex = "ffd9a441");
         void setBounds(juce::Rectangle<int> r);
+        void setVisible(bool v);
+        void setStyle(voxgui::KnobStyle style, const juce::String& accentHex,
+                      juce::Colour labelCol = juce::Colour(0xffdce2ec), bool lightPanel = false);
     };
 
     struct ChoiceCtrl
@@ -46,12 +56,15 @@ private:
         void init(juce::Component& parent, juce::AudioProcessorValueTreeState& apvts,
                   const juce::String& id, const juce::String& title);
         void setBounds(juce::Rectangle<int> r);
+        void setVisible(bool v);
+        void setLabelStyle(const juce::String& text, juce::Colour col);
     };
 
     static void drawHardwareRackUnit(juce::Graphics& g, juce::Rectangle<float> r,
                                      const juce::String& title, const juce::String& sub,
                                      juce::Colour topCol, juce::Colour botCol,
-                                     juce::Colour jewelCol, bool bypassed, bool blueStripe = false);
+                                     juce::Colour jewelCol, bool bypassed,
+                                     int specialAccentMode = 0);
 
     class SuiteCanvas : public juce::Component
     {
@@ -71,14 +84,31 @@ private:
 
     ApexVocalSuiteProcessor& proc;
     voxgui::RackLookAndFeel rackLnf;
+    juce::TooltipWindow tooltipWindow { this, 450 };
     SuiteCanvas canvas;
+    std::unique_ptr<juce::FileChooser> activeFileChooser;
 
     int activeTab = 0;
-    std::array<juce::ToggleButton, 5> navTabBtns;
-    std::array<TabPage, 5> pages;
+    int lastFetModel = -1;
+    int lastSlowModel = -1;
+    uint32_t lastPage0Sig = 0xffffffffu;
+    uint32_t lastPage1Sig = 0xffffffffu;
+    uint32_t lastPage2Sig = 0xffffffffu;
+    uint32_t lastPage3Sig = 0xffffffffu;
+    uint32_t lastPage4Sig = 0xffffffffu;
+    uint32_t lastPage5Sig = 0xffffffffu;
+    uint32_t lastPage6Sig = 0xffffffffu;
+    juce::String lastPresetDisplayText;
+    std::array<juce::ToggleButton, kNumTabs> navTabBtns;
+    std::array<TabPage, kNumTabs> pages;
 
-    // ==================== HEADER & PERMANENT MACRO BAR ====================
+    // ==================== HEADER, PRESET MANAGER, A/B & MACRO BAR ====================
+    juce::TextButton presetPrevBtn { "<" }, presetNextBtn { ">" };
     juce::ComboBox presetBox;
+    juce::TextButton savePresetBtn { "SAVE" }, loadPresetBtn { "LOAD" };
+    juce::ToggleButton abBtnA { "A" }, abBtnB { "B" };
+    juce::TextButton abCopyBtn { "CPY" };
+
     juce::ToggleButton autoAnalyzeBtn { "AUTO ANALYZE" };
     voxgui::CompactLedMeter inMeter  { voxgui::CompactLedMeter::Mode::AudioLevel, "IN" };
     voxgui::CompactLedMeter outMeter { voxgui::CompactLedMeter::Mode::AudioLevel, "OUT" };
@@ -90,14 +120,19 @@ private:
     std::array<KnobCtrl, 6> macroKnobs;
     juce::TextButton resetMacrosBtn { "RESET MACROS (50%)" };
 
-    // ==================== TAB 0: GATE & PRO-EQ 4 ====================
+    // ==================== TAB 0: VOXCRAFT PITCH PRO ====================
+    juce::ToggleButton ptBypBtn { "BYP" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> ptBypAtt;
+    pitchgui::PitchProComponent pitchProComp;
+
+    // ==================== TAB 1: GATE & SURGICAL DYN-EQ 6 ====================
     juce::ToggleButton gateBypBtn { "BYP" }, eqBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateBypAtt, eqBypAtt;
     KnobCtrl gateThreshKnob, gateRangeKnob, gateAttKnob, gateHoldKnob, gateRelKnob;
     voxgui::CompactLedMeter gateMeter { voxgui::CompactLedMeter::Mode::GainReduction, "ATT" };
     apexgui::ProEQ4Component proEqComp;
 
-    // ==================== TAB 1: PREAMP, DS1, 1176 & 6-MODEL SLOW COMP ====================
+    // ==================== TAB 1: PREAMP, DS1, 6 FET COMPS & 11 CHARACTER COMPS ====================
     juce::ToggleButton preBypBtn { "BYP" }, ds1BypBtn { "BYP" }, ds1ListenBtn { "S-LISTEN" };
     juce::ToggleButton fetBypBtn { "BYP" }, slowBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> preBypAtt, ds1BypAtt, ds1ListenAtt, fetBypAtt, slowBypAtt;
@@ -109,19 +144,30 @@ private:
     KnobCtrl ds1FreqKnob, ds1ThreshKnob, ds1RangeKnob;
     voxgui::CompactLedMeter ds1Meter { voxgui::CompactLedMeter::Mode::GainReduction, "GR" };
 
-    voxgui::AnalogVUMeter fetVuMeter { "1176 FET PEAK CATCHER", true };
-    ChoiceCtrl fetRevChoice, fetScChoice;
+    // Slot A: 6-Model Morphing FET Compressor
+    voxgui::AnalogVUMeter fetVuMeter { "FET PEAK CATCHER", true };
+    ChoiceCtrl fetRevChoice, fetScChoice, fetCharChoice;
     KnobCtrl fetInKnob, fetOutKnob, fetMixKnob, fetAttKnob, fetRelKnob;
+    juce::ToggleButton fetModBtn { "MOD" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> fetModAtt;
     std::array<juce::ToggleButton, 5> fetRatioBtns {
         juce::ToggleButton("4:1"), juce::ToggleButton("8:1"),
         juce::ToggleButton("12:1"), juce::ToggleButton("20:1"), juce::ToggleButton("ALL")
     };
 
-    voxgui::AnalogVUMeter slowVuMeter { "OPTO / VARI-MU LEVELER", false };
-    ChoiceCtrl slowModelChoice, slowTcChoice;
-    KnobCtrl slowInKnob, slowPrKnob, slowKneeKnob, slowEmphKnob, slowMakeupKnob, slowMixKnob;
+    // Slot B: 11-Model Morphing Character / Opto / Vari-Mu / VCA Compressor
+    voxgui::AnalogVUMeter slowVuMeter { "CHARACTER LEVELER", false };
+    ChoiceCtrl slowModelChoice, slowTcChoice, slowCharChoice, slowStereoChoice;
+    KnobCtrl slowInKnob, slowPrKnob, slowKneeKnob, slowEmphKnob, slowShapeKnob, slowMakeupKnob, slowMixKnob;
+    juce::ToggleButton slowOptDeepBtn { "DEEP" }, slowOptRelBtn { "RELAXED" }, slowOptNegBtn { "NEGATIVE" }, slowDualMonoBtn { "DUAL MONO" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> slowOptDeepAtt, slowOptRelAtt, slowOptNegAtt;
 
-    // ==================== TAB 2: PULTECS, FINAL DE-ESS & DOLBY AIR ====================
+    // ==================== TAB 2: 4-BAND MULTIBAND COMPRESSOR + VOCAL OTT ====================
+    juce::ToggleButton mbBypBtn { "BYP" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> mbBypAtt;
+    apexgui::MultibandCompComponent multibandComp;
+
+    // ==================== TAB 3: TUBE PROGRAM EQs, FINAL DE-ESS & AIR-A ====================
     juce::ToggleButton meqBypBtn { "BYP" }, eqpBypBtn { "BYP" }, ds2BypBtn { "BYP" }, ds2ListenBtn { "S-LISTEN" }, airBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> meqBypAtt, eqpBypAtt, ds2BypAtt, ds2ListenAtt, airBypAtt;
 
@@ -137,20 +183,18 @@ private:
 
     KnobCtrl airAmtKnob, airFreqKnob;
 
-    // ==================== TAB 3: PARALLEL DOUBLER, CHORUS & BPM DUCKING DELAY ====================
+    // ==================== TAB 4: PARALLEL DOUBLER, CHORUS & BPM DUCKING DELAY ====================
     juce::ToggleButton dblBypBtn { "BYP" }, chrBypBtn { "BYP" }, dlyBypBtn { "BYP" }, dlySyncBtn { "BPM SYNC" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dblBypAtt, chrBypAtt, dlyBypAtt, dlySyncAtt;
 
     KnobCtrl dblSendKnob, dblDetuneKnob, dblDelayKnob, dblWidthKnob;
-
     ChoiceCtrl chrModeChoice;
     KnobCtrl chrSendKnob, chrRateKnob, chrDepthKnob, chrWarmthKnob, chrWidthKnob;
-
     ChoiceCtrl dlyModeChoice, dlyDivChoice;
     KnobCtrl dlyTimeKnob, dlyFbKnob, dlyHcutKnob, dlyDuckKnob, dlySendKnob;
     voxgui::CompactLedMeter dlyDuckMeter { voxgui::CompactLedMeter::Mode::GainReduction, "DUCK" };
 
-    // ==================== TAB 4: DUCKING PLATE/GATE REVERB, HALL & FINAL LIMITER ====================
+    // ==================== TAB 5: DUCKING PLATE/GATE REVERB, HALL & FINAL LIMITER ====================
     juce::ToggleButton revBypBtn { "BYP" }, hallBypBtn { "BYP" }, limBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> revBypAtt, hallBypAtt, limBypAtt;
 

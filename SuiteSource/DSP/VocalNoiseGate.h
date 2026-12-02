@@ -47,6 +47,9 @@ public:
     {
         if (p.bypass || p.rangeDb <= 0.05f || numChannels <= 0 || numSamples <= 0)
         {
+            gateGainLin = 1.0f;
+            isOpen = true;
+            holdSamplesRemaining = 0;
             meterAttenDb.store(0.0f, std::memory_order_relaxed);
             return;
         }

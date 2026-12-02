@@ -230,35 +230,35 @@ juce::AudioProcessorValueTreeState::ParameterLayout Vox76660AudioProcessor::crea
     p.push_back(std::make_unique<juce::AudioParameterBool>(
         juce::ParameterID{ "ds1_listen", 1 }, "Pre DS S-Listen", false));
 
-    // ==================== 4. FET 1176 COMPRESSOR ====================
+    // ==================== 4. FET-76 COMPRESSOR ====================
     p.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{ "fet_bypass", 1 }, "4. FET 1176 Bypass", false));
+        juce::ParameterID{ "fet_bypass", 1 }, "4. FET-76 Bypass", false));
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{ "fet_rev", 1 }, "1176 Revision",
-        juce::StringArray{ "Rev E (Blackface)", "Rev A (Blue Stripe)" }, 0));
+        juce::ParameterID{ "fet_rev", 1 }, "FET-76 Circuit",
+        juce::StringArray{ "Blackface LN", "Blue Stripe" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{ "fet_ratio", 1 }, "1176 Ratio",
+        juce::ParameterID{ "fet_ratio", 1 }, "FET-76 Ratio",
         juce::StringArray{ "4:1", "8:1", "12:1", "20:1", "ALL" }, 0));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ "fet_input", 1 }, "1176 Input", dbRange(0.0f, 48.0f), 21.0f,
+        juce::ParameterID{ "fet_input", 1 }, "FET-76 Input", dbRange(0.0f, 48.0f), 21.0f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ "fet_output", 1 }, "1176 Output", dbRange(0.0f, 48.0f), 20.5f,
+        juce::ParameterID{ "fet_output", 1 }, "FET-76 Output", dbRange(0.0f, 48.0f), 20.5f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ "fet_attack", 1 }, "1176 Attack", dbRange(1.0f, 7.0f, 0.05f), 4.2f));
+        juce::ParameterID{ "fet_attack", 1 }, "FET-76 Attack", dbRange(1.0f, 7.0f, 0.05f), 4.2f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ "fet_release", 1 }, "1176 Release", dbRange(1.0f, 7.0f, 0.05f), 6.5f));
+        juce::ParameterID{ "fet_release", 1 }, "FET-76 Release", dbRange(1.0f, 7.0f, 0.05f), 6.5f));
     p.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{ "fet_schpf", 1 }, "1176 SC Filter",
+        juce::ParameterID{ "fet_schpf", 1 }, "FET-76 SC Filter",
         juce::StringArray{ "Off", "90 Hz", "150 Hz" }, 1));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ "fet_mix", 1 }, "1176 Parallel Mix", dbRange(0.0f, 100.0f, 0.5f), 100.0f,
+        juce::ParameterID{ "fet_mix", 1 }, "FET-76 Parallel Mix", dbRange(0.0f, 100.0f, 0.5f), 100.0f,
         juce::AudioParameterFloatAttributes().withLabel("%")));
 
-    // ==================== 5. FAIRCHILD 660 ====================
+    // ==================== 5. VARI-660 ====================
     p.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{ "fc_bypass", 1 }, "5. Fairchild 660 Bypass", false));
+        juce::ParameterID{ "fc_bypass", 1 }, "5. Vari-660 Bypass", false));
     p.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ "fc_input", 1 }, "660 Input Gain", dbRange(-12.0f, 18.0f), 0.0f,
         juce::AudioParameterFloatAttributes().withLabel("dB")));
