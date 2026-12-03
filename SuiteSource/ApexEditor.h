@@ -8,6 +8,9 @@
 #include "GUI/ProEQ4Component.h"
 #include "GUI/MultibandCompComponent.h"
 #include "GUI/DeEsserScopeComponent.h"
+#include "GUI/StageTelemetryScopes.h"
+#include "GUI/SimpleVocalViewComponent.h"
+#include "GUI/PresetBrowserComponent.h"
 #include "GUI/ModulePresetMenuButton.h"
 #include "../PitchProSource/GUI/PitchProComponent.h"
 
@@ -25,7 +28,10 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
     bool keyPressed(const juce::KeyPress& key) override;
+    void setSimpleMode(bool useSimpleMode);
+    bool isSimpleMode() const noexcept { return proc.isSimpleMode(); }
     void selectTab(int tabIndex);
+    void openPresetBrowser(int programIndex = -1);
     void refreshForSnapshot() { timerCallback(); }
 
 private:
@@ -98,15 +104,20 @@ private:
     uint32_t lastPage2Sig = 0xffffffffu;
     uint32_t lastPage3Sig = 0xffffffffu;
     uint32_t lastPage4Sig = 0xffffffffu;
+    uint32_t lastEqpSig = 0xffffffffu;
     uint32_t lastPage5Sig = 0xffffffffu;
     uint32_t lastPage6Sig = 0xffffffffu;
+    uint32_t lastMacroSig = 0xffffffffu;
     juce::String lastPresetDisplayText;
     std::array<juce::ToggleButton, kNumTabs> navTabBtns;
     std::array<TabPage, kNumTabs> pages;
+    apexgui::SimpleVocalViewComponent simpleView;
+    apexgui::PresetBrowserComponent presetBrowser;
 
-    // ==================== HEADER, PRESET MANAGER, A/B & MACRO BAR ====================
+    // ==================== HEADER, EASY/EXPERT SWITCH, PRESET MANAGER, A/B & MACRO BAR ====================
+    juce::ToggleButton modeEasyBtn { "EASY" }, modeExpertBtn { "EXPERT" };
     juce::TextButton presetPrevBtn { "<" }, presetNextBtn { ">" };
-    juce::ComboBox presetBox;
+    juce::TextButton presetBrowseBtn { "PRESET SUITE" };
     juce::TextButton savePresetBtn { "SAVE" }, loadPresetBtn { "LOAD" };
     juce::ToggleButton abBtnA { "A" }, abBtnB { "B" };
     juce::TextButton abCopyBtn { "CPY" };
@@ -137,19 +148,22 @@ private:
     juce::ToggleButton gateBypBtn { "BYP" }, eqBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> gateBypAtt, eqBypAtt;
     KnobCtrl gateThreshKnob, gateRangeKnob, gateAttKnob, gateHoldKnob, gateRelKnob;
+    apexgui::GateScopeComponent gateScope;
     voxgui::CompactLedMeter gateMeter { voxgui::CompactLedMeter::Mode::GainReduction, "ATT" };
     apexgui::ProEQ4Component proEqComp;
 
-    // ==================== TAB 1: PREAMP, DS1, 6 FET COMPS & 11 CHARACTER COMPS ====================
+    // ==================== TAB 2: PREAMP, DS1, 6 FET COMPS & 11 CHARACTER COMPS ====================
     juce::ToggleButton preBypBtn { "BYP" }, ds1BypBtn { "BYP" }, ds1ListenBtn { "S-LISTEN" };
     juce::ToggleButton fetBypBtn { "BYP" }, slowBypBtn { "BYP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> preBypAtt, ds1BypAtt, ds1ListenAtt, fetBypAtt, slowBypAtt;
 
     ChoiceCtrl preModelChoice;
     KnobCtrl preDriveKnob, preToneKnob, preTrimKnob;
+    apexgui::PreampTelemetryComponent preScope;
     voxgui::CompactLedMeter preSatMeter { voxgui::CompactLedMeter::Mode::Saturation, "SAT" };
 
     KnobCtrl ds1FreqKnob, ds1ThreshKnob, ds1RangeKnob;
+    apexgui::DeEsserScopeComponent ds1Scope;
     voxgui::CompactLedMeter ds1Meter { voxgui::CompactLedMeter::Mode::GainReduction, "GR" };
 
     // Slot A: 6-Model Morphing FET Compressor

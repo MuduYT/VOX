@@ -51,7 +51,8 @@ public:
     {
         sampleRate = std::max(newSampleRate, 8000.0);
 
-        maxDlySamples = static_cast<int>(sampleRate * 2.2) + 32;
+        // 3.1s buffer accommodates up to 2000ms manual delay and 1/2-bar sync down to 40 BPM (3.0s)
+        maxDlySamples = static_cast<int>(sampleRate * 3.1) + 64;
         dlyBufL.assign(static_cast<size_t>(maxDlySamples), 0.0f);
         dlyBufR.assign(static_cast<size_t>(maxDlySamples), 0.0f);
 
@@ -98,6 +99,8 @@ public:
         gateRelease   = static_cast<float>(std::exp(-1.0 / (0.045 * sampleRate)));
         dlyTimeSmooth = static_cast<float>(std::exp(-1.0 / (0.030 * sampleRate)));
         preSmooth     = static_cast<float>(std::exp(-1.0 / (0.020 * sampleRate)));
+        sendSmooth    = static_cast<float>(std::exp(-1.0 / (0.008 * sampleRate)));
+        revDrainLimit = static_cast<int>(sampleRate * 0.35);
 
         reset();
     }
@@ -124,6 +127,12 @@ public:
         gateGainLin = 0.0f;
         tapeWowPhase = 0.0;
         tankModPhase = 0.0;
+        smoothedDlyOut = 0.0f; smoothedDlyIn = 0.0f;
+        smoothedRevOut = 0.0f; smoothedRevIn = 0.0f;
+        smoothedHallOut = 0.0f; smoothedHallIn = 0.0f;
+        dlySilentSamples  = maxDlySamples + 1;
+        revSilentSamples  = revDrainLimit + 1;
+        hallSilentSamples = revDrainLimit + 1;
         firstBlock = true;
         cachedDlyHcut = -1.0f;
         cachedHallLcut = -1.0f;
@@ -139,11 +148,22 @@ public:
         if (numSamples <= 0 || maxDlySamples < 64)
             return;
 
-        const float effDlySend  = p.dlyBypass  ? 0.0f : std::clamp(p.dlySend  * macroSpaceMul, 0.0f, 1.0f);
-        const float effRevSend  = p.revBypass  ? 0.0f : std::clamp(p.revSend  * macroSpaceMul, 0.0f, 1.0f);
-        const float effHallSend = p.hallBypass ? 0.0f : std::clamp(p.hallSend * macroSpaceMul, 0.0f, 1.0f);
+        const float clampMacro = std::clamp(macroSpaceMul, 0.0f, 2.0f);
+        const float targetDlyOut  = std::clamp(p.dlySend  * clampMacro, 0.0f, 1.0f);
+        const float targetRevOut  = std::clamp(p.revSend  * clampMacro, 0.0f, 1.0f);
+        const float targetHallOut = std::clamp(p.hallSend * clampMacro, 0.0f, 1.0f);
 
-        if (effDlySend <= 0.001f && effRevSend <= 0.001f && effHallSend <= 0.001f)
+        // Bypass stops NEW input feed while letting existing tails ring out naturally;
+        // Send=0 mutes output while allowing internal state to decay cleanly (never freezing old audio!).
+        const float targetDlyIn   = (!p.dlyBypass  && targetDlyOut  > 0.0005f) ? 1.0f : 0.0f;
+        const float targetRevIn   = (!p.revBypass  && targetRevOut  > 0.0005f) ? 1.0f : 0.0f;
+        const float targetHallIn  = (!p.hallBypass && targetHallOut > 0.0005f) ? 1.0f : 0.0f;
+
+        const bool dlyActive  = (targetDlyIn  > 0.0f) || (smoothedDlyOut  > 1.0e-5f && dlySilentSamples  <= maxDlySamples) || (dlySilentSamples  <= maxDlySamples);
+        const bool revActive  = (targetRevIn  > 0.0f) || (revSilentSamples  <= revDrainLimit);
+        const bool hallActive = (targetHallIn > 0.0f) || (hallSilentSamples <= revDrainLimit);
+
+        if (!dlyActive && !revActive && !hallActive)
         {
             meterDlyDuckDb.store(0.0f, std::memory_order_relaxed);
             meterRevDuckDb.store(0.0f, std::memory_order_relaxed);
@@ -151,7 +171,7 @@ public:
             return;
         }
 
-        double delaySec = static_cast<double>(p.dlyTimeMs) * 0.001;
+        double delaySec = static_cast<double>(std::clamp(p.dlyTimeMs, 10.0f, 2000.0f)) * 0.001;
         if (p.dlySync)
         {
             const double bpm = std::clamp(p.hostBpm, 40.0, 260.0);
@@ -161,18 +181,25 @@ public:
         }
         if (p.dlyMode == 2)
             delaySec = std::min(delaySec, 0.165);
+        delaySec = std::clamp(delaySec, 0.010, 3.000);
 
         const float targetDlySamples = std::clamp(static_cast<float>(delaySec * sampleRate), 32.0f, static_cast<float>(maxDlySamples - 16));
-        const float fb = (p.dlyMode == 2) ? std::min(p.dlyFeedback, 0.25f) : std::clamp(p.dlyFeedback, 0.0f, 0.88f);
+        // Enforce ~28s maximum RT60 tail bound (matches 30s getTailLengthSeconds() reported to DAW host!)
+        const float maxFbFor30s = static_cast<float>(std::pow(10.0, -3.0 * delaySec / 28.0));
+        const float rawFb = (p.dlyMode == 2) ? std::min(p.dlyFeedback, 0.25f) : std::clamp(p.dlyFeedback, 0.0f, 0.88f);
+        const float fb = std::min(rawFb, maxFbFor30s);
 
-        const float targetRevPre  = std::clamp(static_cast<float>(p.revPreDelayMs  * 0.001f * sampleRate), 2.0f, static_cast<float>(maxPreSamples - 8));
-        const float targetHallPre = std::clamp(static_cast<float>(p.hallPreDelayMs * 0.001f * sampleRate), 2.0f, static_cast<float>(maxPreSamples - 8));
+        const float targetRevPre  = std::clamp(static_cast<float>(std::clamp(p.revPreDelayMs,  0.0f, 200.0f) * 0.001f * sampleRate), 2.0f, static_cast<float>(maxPreSamples - 8));
+        const float targetHallPre = std::clamp(static_cast<float>(std::clamp(p.hallPreDelayMs, 0.0f, 200.0f) * 0.001f * sampleRate), 2.0f, static_cast<float>(maxPreSamples - 8));
 
         if (firstBlock)
         {
-            smoothedDlySamp  = targetDlySamples;
-            smoothedRevPre   = targetRevPre;
-            smoothedHallPre  = targetHallPre;
+            smoothedDlySamp = targetDlySamples;
+            smoothedRevPre  = targetRevPre;
+            smoothedHallPre = targetHallPre;
+            smoothedDlyOut  = targetDlyOut;  smoothedDlyIn  = targetDlyIn;
+            smoothedRevOut  = targetRevOut;  smoothedRevIn  = targetRevIn;
+            smoothedHallOut = targetHallOut; smoothedHallIn = targetHallIn;
             firstBlock = false;
         }
 
@@ -243,8 +270,15 @@ public:
             const float modSinL = static_cast<float>(std::sin(2.0 * voxdsp::kPi * tankModPhase)) * modDepthSamp;
             const float modSinR = static_cast<float>(std::cos(2.0 * voxdsp::kPi * tankModPhase)) * modDepthSamp;
 
+            smoothedDlyOut  = sendSmooth * smoothedDlyOut  + (1.0f - sendSmooth) * targetDlyOut;
+            smoothedDlyIn   = sendSmooth * smoothedDlyIn   + (1.0f - sendSmooth) * targetDlyIn;
+            smoothedRevOut  = sendSmooth * smoothedRevOut  + (1.0f - sendSmooth) * targetRevOut;
+            smoothedRevIn   = sendSmooth * smoothedRevIn   + (1.0f - sendSmooth) * targetRevIn;
+            smoothedHallOut = sendSmooth * smoothedHallOut + (1.0f - sendSmooth) * targetHallOut;
+            smoothedHallIn  = sendSmooth * smoothedHallIn  + (1.0f - sendSmooth) * targetHallIn;
+
             // ==================== 1. BPM-SYNC DUCKING DELAY ====================
-            if (effDlySend > 0.001f)
+            if (dlyActive)
             {
                 smoothedDlySamp = dlyTimeSmooth * smoothedDlySamp + (1.0f - dlyTimeSmooth) * targetDlySamples;
                 tapeWowPhase += wowInc; if (tapeWowPhase >= 1.0) tapeWowPhase -= 1.0;
@@ -254,42 +288,49 @@ public:
                 const float tapR = readHermite(dlyBufR, dlyWritePos,
                     (p.dlyMode == 2 ? smoothedDlySamp * 1.19f : smoothedDlySamp) - wowSamp, maxDlySamples);
 
-                float fIn = dlyHp.processSample(0, mono);
-                float nextL = (p.dlyMode == 1) ? (fIn + tapR * fb) : (fIn + tapL * fb);
-                float nextR = (p.dlyMode == 1) ? (tapL * fb)       : (fIn + tapR * fb);
+                // When Send is pulled to 0, gently accelerate internal bleed so muted delay drains cleanly without freezing
+                const float effFb = (targetDlyOut <= 0.0005f && smoothedDlyOut < 0.002f) ? (fb * 0.90f) : fb;
+                const float fIn   = dlyHp.processSample(0, mono) * smoothedDlyIn;
+                float nextL = (p.dlyMode == 1) ? (fIn + tapR * effFb) : (fIn + tapL * effFb);
+                float nextR = (p.dlyMode == 1) ? (tapL * effFb)       : (fIn + tapR * effFb);
 
                 nextL = dlyLp.processSample(0, std::tanh(nextL * 1.05f) * 0.96f);
                 nextR = dlyLp.processSample(1, std::tanh(nextR * 1.05f) * 0.96f);
+                if (std::abs(nextL) < 1.0e-9f) nextL = 0.0f;
+                if (std::abs(nextR) < 1.0e-9f) nextR = 0.0f;
 
                 dlyBufL[static_cast<size_t>(dlyWritePos)] = nextL;
                 dlyBufR[static_cast<size_t>(dlyWritePos)] = nextR;
                 dlyWritePos = (dlyWritePos + 1) % maxDlySamples;
 
-                const float duckGain = fastNegDbToLin(dlyDuckDb);
-                wetAccumL[i] += tapL * duckGain * effDlySend;
-                wetAccumR[i] += tapR * duckGain * effDlySend;
-            }
-            else
-            {
-                dlyBufL[static_cast<size_t>(dlyWritePos)] = 0.0f;
-                dlyBufR[static_cast<size_t>(dlyWritePos)] = 0.0f;
-                dlyWritePos = (dlyWritePos + 1) % maxDlySamples;
+                if (std::abs(nextL) > 1.0e-6f || std::abs(nextR) > 1.0e-6f || std::abs(tapL) > 1.0e-6f || std::abs(tapR) > 1.0e-6f)
+                    dlySilentSamples = 0;
+                else if (dlySilentSamples <= maxDlySamples)
+                    ++dlySilentSamples;
+
+                if (smoothedDlyOut > 1.0e-6f)
+                {
+                    const float duckGain = fastNegDbToLin(dlyDuckDb);
+                    wetAccumL[i] += tapL * duckGain * smoothedDlyOut;
+                    wetAccumR[i] += tapR * duckGain * smoothedDlyOut;
+                }
             }
 
             // ==================== 2. DENSE PLATE & 80s GATED REVERB ====================
-            revPreBuf[static_cast<size_t>(preWritePos)] = revHp.processSample(0, mono);
-            if (effRevSend > 0.001f)
+            if (revActive)
             {
+                revPreBuf[static_cast<size_t>(preWritePos)] = revHp.processSample(0, mono) * smoothedRevIn;
                 smoothedRevPre = preSmooth * smoothedRevPre + (1.0f - preSmooth) * targetRevPre;
                 const float preSig = readLinear(revPreBuf, preWritePos, smoothedRevPre, maxPreSamples) * 0.34f;
+                const float effRevFb = (targetRevOut <= 0.0005f && smoothedRevOut < 0.002f) ? (revFb * 0.85f) : revFb;
 
-                float rL = revTankL.process(preSig, revFb, revDamp, modSinL);
-                float rR = revTankR.process(preSig, revFb, revDamp, modSinR);
+                float rL = revTankL.process(preSig, effRevFb, revDamp, modSinL);
+                float rR = revTankR.process(preSig, effRevFb, revDamp, modSinR);
 
                 float gateMult = 1.0f;
                 if (isGatedRev)
                 {
-                    if (absVox > 0.012f)
+                    if (absVox * smoothedRevIn > 0.012f)
                         gateHoldCounter = gateHoldSamples;
                     else if (gateHoldCounter > 0)
                         --gateHoldCounter;
@@ -302,53 +343,77 @@ public:
                     gateMult = gateGainLin;
                 }
 
-                const float duckGain = fastNegDbToLin(revDuckDb);
-                wetAccumL[i] += rL * gateMult * duckGain * effRevSend * 1.40f;
-                wetAccumR[i] += rR * gateMult * duckGain * effRevSend * 1.40f;
+                if (std::abs(rL) > 1.0e-6f || std::abs(rR) > 1.0e-6f || std::abs(preSig) > 1.0e-6f)
+                    revSilentSamples = 0;
+                else if (revSilentSamples <= revDrainLimit)
+                    ++revSilentSamples;
+
+                if (smoothedRevOut > 1.0e-6f)
+                {
+                    const float duckGain = fastNegDbToLin(revDuckDb);
+                    wetAccumL[i] += rL * gateMult * duckGain * smoothedRevOut * 1.40f;
+                    wetAccumR[i] += rR * gateMult * duckGain * smoothedRevOut * 1.40f;
+                }
+            }
+            else
+            {
+                revPreBuf[static_cast<size_t>(preWritePos)] = 0.0f;
             }
 
             // ==================== 3. CONCERT & TRUE OCTAVE SHIMMER HALL ====================
-            float hallIn = hallHp.processSample(0, mono);
-            shimBuf[static_cast<size_t>(shimWritePos)] = hallIn;
-            if (p.hallType == 1) // Dual-grain Hann-windowed +12st octave shimmer pitch-shifter!
+            if (hallActive)
             {
-                shimGrainPh += 1.0f / std::max(64.0f, shimGrainLen);
-                if (shimGrainPh >= 1.0f) shimGrainPh -= 1.0f;
+                float hallIn = hallHp.processSample(0, mono) * smoothedHallIn;
+                shimBuf[static_cast<size_t>(shimWritePos)] = hallIn;
+                if (p.hallType == 1) // Dual-grain Hann-windowed +12st octave shimmer pitch-shifter!
+                {
+                    shimGrainPh += 1.0f / std::max(64.0f, shimGrainLen);
+                    if (shimGrainPh >= 1.0f) shimGrainPh -= 1.0f;
 
-                const float phB = shimGrainPh + 0.5f - std::floor(shimGrainPh + 0.5f);
-                // Reading at 2x speed -> delay shrinks from shimGrainLen down to 2 samples over each grain
-                const float dlyA = 4.0f + (1.0f - shimGrainPh) * (shimGrainLen * 0.5f);
-                const float dlyB = 4.0f + (1.0f - phB) * (shimGrainLen * 0.5f);
-                const float winA = 0.5f - 0.5f * static_cast<float>(std::cos(2.0 * voxdsp::kPi * shimGrainPh));
-                const float winB = 0.5f - 0.5f * static_cast<float>(std::cos(2.0 * voxdsp::kPi * phB));
+                    const float phB = shimGrainPh + 0.5f - std::floor(shimGrainPh + 0.5f);
+                    const float dlyA = 4.0f + (1.0f - shimGrainPh) * (shimGrainLen * 0.5f);
+                    const float dlyB = 4.0f + (1.0f - phB) * (shimGrainLen * 0.5f);
+                    const float winA = 0.5f - 0.5f * static_cast<float>(std::cos(2.0 * voxdsp::kPi * shimGrainPh));
+                    const float winB = 0.5f - 0.5f * static_cast<float>(std::cos(2.0 * voxdsp::kPi * phB));
 
-                const float gA = readLinear(shimBuf, shimWritePos, dlyA, shimBufSize);
-                const float gB = readLinear(shimBuf, shimWritePos, dlyB, shimBufSize);
-                const float oct = shimmerLp.processSample(0, gA * winA + gB * winB);
-                hallIn += oct * 0.36f;
-            }
-            shimWritePos = (shimWritePos + 1) % shimBufSize;
-            hallPreBuf[static_cast<size_t>(preWritePos)] = hallIn;
+                    const float gA = readLinear(shimBuf, shimWritePos, dlyA, shimBufSize);
+                    const float gB = readLinear(shimBuf, shimWritePos, dlyB, shimBufSize);
+                    const float oct = shimmerLp.processSample(0, gA * winA + gB * winB);
+                    hallIn += oct * 0.36f;
+                }
+                shimWritePos = (shimWritePos + 1) % shimBufSize;
+                hallPreBuf[static_cast<size_t>(preWritePos)] = hallIn;
 
-            if (effHallSend > 0.001f)
-            {
                 smoothedHallPre = preSmooth * smoothedHallPre + (1.0f - preSmooth) * targetHallPre;
                 const float preSig = readLinear(hallPreBuf, preWritePos, smoothedHallPre, maxPreSamples) * 0.32f;
+                const float effHallFb = (targetHallOut <= 0.0005f && smoothedHallOut < 0.002f) ? (hallFb * 0.85f) : hallFb;
 
-                float hL = hallLp.processSample(0, hallTankL.process(preSig, hallFb, hallDamp, modSinR));
-                float hR = hallLp.processSample(1, hallTankR.process(preSig, hallFb, hallDamp, -modSinL));
+                float hL = hallLp.processSample(0, hallTankL.process(preSig, effHallFb, hallDamp, modSinR));
+                float hR = hallLp.processSample(1, hallTankR.process(preSig, effHallFb, hallDamp, -modSinL));
 
-                const float duckGain = fastNegDbToLin(hallDuckDb);
-                wetAccumL[i] += hL * duckGain * effHallSend * 1.48f;
-                wetAccumR[i] += hR * duckGain * effHallSend * 1.48f;
+                if (std::abs(hL) > 1.0e-6f || std::abs(hR) > 1.0e-6f || std::abs(preSig) > 1.0e-6f)
+                    hallSilentSamples = 0;
+                else if (hallSilentSamples <= revDrainLimit)
+                    ++hallSilentSamples;
+
+                if (smoothedHallOut > 1.0e-6f)
+                {
+                    const float duckGain = fastNegDbToLin(hallDuckDb);
+                    wetAccumL[i] += hL * duckGain * smoothedHallOut * 1.48f;
+                    wetAccumR[i] += hR * duckGain * smoothedHallOut * 1.48f;
+                }
+            }
+            else
+            {
+                hallPreBuf[static_cast<size_t>(preWritePos)] = 0.0f;
             }
 
             preWritePos = (preWritePos + 1) % maxPreSamples;
         }
 
-        meterDlyDuckDb.store(maxDlyDuck, std::memory_order_relaxed);
-        meterRevDuckDb.store(maxRevDuck, std::memory_order_relaxed);
-        meterHallDuckDb.store(maxHallDuck, std::memory_order_relaxed);
+        meterDlyDuckDb.store(dlyActive  && smoothedDlyOut  > 1.0e-4f ? maxDlyDuck  : 0.0f, std::memory_order_relaxed);
+        meterRevDuckDb.store(revActive  && smoothedRevOut  > 1.0e-4f ? maxRevDuck  : 0.0f, std::memory_order_relaxed);
+        meterHallDuckDb.store(hallActive && smoothedHallOut > 1.0e-4f ? maxHallDuck : 0.0f, std::memory_order_relaxed);
     }
 
     float getDelayDuckDb() const noexcept  { return meterDlyDuckDb.load(std::memory_order_relaxed); }
@@ -481,7 +546,12 @@ private:
 
     float duckAttCoeff = 0.99f, duckRelCoeff = 0.999f;
     float gateFastAtt = 0.95f, gateRelease = 0.999f;
-    float dlyTimeSmooth = 0.999f, preSmooth = 0.999f;
+    float dlyTimeSmooth = 0.999f, preSmooth = 0.999f, sendSmooth = 0.995f;
+    int revDrainLimit = 16800;
+    int dlySilentSamples = 0, revSilentSamples = 0, hallSilentSamples = 0;
+    float smoothedDlyOut = 0.0f, smoothedDlyIn = 0.0f;
+    float smoothedRevOut = 0.0f, smoothedRevIn = 0.0f;
+    float smoothedHallOut = 0.0f, smoothedHallIn = 0.0f;
     float voxDuckEnv = 0.0f;
     float gateGainLin = 0.0f;
     float smoothedDlySamp = 12000.0f;

@@ -28,6 +28,16 @@ class ApexVocalSuiteProcessor : public juce::AudioProcessor,
                                 private juce::AsyncUpdater
 {
 public:
+    struct PresetCatalogInfo
+    {
+        juce::String id;
+        juce::String category;
+        juce::String description;
+        juce::String references;
+        juce::String tags;
+        juce::String role;
+    };
+
     ApexVocalSuiteProcessor();
     ~ApexVocalSuiteProcessor() override;
 
@@ -45,13 +55,23 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.5; }
+    double getTailLengthSeconds() const override { return 30.0; }
+
+    bool isSimpleMode() const noexcept { return uiSimpleMode.load(std::memory_order_relaxed); }
+    void setSimpleMode(bool shouldUseSimpleMode) noexcept
+    {
+        uiSimpleMode.store(shouldUseSimpleMode, std::memory_order_relaxed);
+    }
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return currentPresetIndex; }
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;
     void changeProgramName(int index, const juce::String& newName) override;
+    PresetCatalogInfo getPresetCatalogInfo(int programIndex) const;
+    static juce::StringArray getPresetCategories();
+    bool isPresetFavorite(const juce::String& presetId) const;
+    void setPresetFavorite(const juce::String& presetId, bool shouldBeFavorite);
 
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
@@ -67,10 +87,12 @@ public:
     bool canRedo() const noexcept { return undoManager.canRedo(); }
 
     // Auto-Analyze API
-    void triggerAutoVocalAnalyze() noexcept { autoAnalyzer.startAnalysis(); }
+    void triggerAutoVocalAnalyze() noexcept { autoAnalyzeLastValid = true; autoAnalyzeStatusText = "LISTENING TO VOCAL..."; autoAnalyzer.startAnalysis(); }
     bool isAutoAnalyzing() const noexcept   { return autoAnalyzer.isAnalyzing(); }
     float getAutoAnalyzeProgress() const noexcept { return autoAnalyzer.getProgress(); }
     void pollAndApplyAutoAnalysis();
+    const juce::String& getAutoAnalyzeStatusText() const noexcept { return autoAnalyzeStatusText; }
+    bool wasLastAutoAnalyzeValid() const noexcept { return autoAnalyzeLastValid; }
 
     // Multiband Auto-Learn & Sub-Presets API
     void triggerMultibandLearn() noexcept { multibandComp.startLearn(); }
@@ -112,6 +134,7 @@ public:
     float getGateAttenDb() const noexcept    { return noiseGate.getAttenuationDb(); }
     float getGateInputDb() const noexcept    { return noiseGate.getInputLevelDb(); }
     bool getGateOpen() const noexcept        { return noiseGate.isGateOpen(); }
+    bool getGateHolding() const noexcept     { return noiseGate.isGateHolding(); }
     float getPreampSat() const noexcept      { return multiPreamp.getSaturationMeter(); }
     float getPreampInputPeakDb() const noexcept { return multiPreamp.getInputPeakDb(); }
     float getPreampOutputPeakDb() const noexcept { return multiPreamp.getOutputPeakDb(); }
@@ -312,6 +335,7 @@ private:
     };
 
     void cacheParameterPointers();
+    void sanitizeLoadedParameters();
     void parameterChanged(const juce::String& parameterID, float newValue) override;
     void handleAsyncUpdate() override;
     void prepareChainForRate(double effectiveRate, bool enableLookahead);
@@ -361,10 +385,17 @@ private:
     float currentLatencyFloat = 0.0f;
     int osFadeTotalSamples = 256;
     int osFadeRemaining = 0;
+    float previousLatencyFloat = 0.0f;
+    int latencyTransitionTotal = 0;
+    int latencyTransitionRemaining = 0;
 
     int currentPresetIndex = 0;
     int activeMbStylePreset = 0;
     juce::String customPresetName;
+    mutable juce::CriticalSection presetFavoriteLock;
+    juce::StringArray favoritePresetIds;
+    juce::String autoAnalyzeStatusText { "READY (SING ~3s TO CALIBRATE)" };
+    bool autoAnalyzeLastValid = true;
 
     // Persistent A/B State Storage
     int activeABSlot = 0;
@@ -386,6 +417,7 @@ private:
     std::atomic<float> meterInDb  { -96.0f };
     std::atomic<float> meterOutDb { -96.0f };
     std::atomic<double> currentBpm { 120.0 };
+    std::atomic<bool> uiSimpleMode { true };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ApexVocalSuiteProcessor)
 };

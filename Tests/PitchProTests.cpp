@@ -316,6 +316,243 @@ int main(int argc, char** argv)
     }
 
     // -----------------------------------------------------------------------
+    // 6b. Real-World Torture Suite: Formant-Heavy Low Male Vowel (98 Hz G2 where F1 > 3x f0!),
+    //     Downward Pitch Shift (-12st COLA), Note-Boundary Hovering (0ms Classic Hysteresis),
+    //     Live<->HQ Switch, & FL Studio Irregular Variable Buffer Sizes across 44.1k/48k/96k!
+    // -----------------------------------------------------------------------
+    {
+        // Torture A: Formant-dominant low male baritone (103 Hz, sharp G2 -> 98 Hz) where harmonics 5,6,7
+        // (~515..720 Hz F1 vowel peak) are MUCH louder than f0, processed with FL-Studio irregular block sizes!
+        bool formantMaleClean = true;
+        float worstCurvature = 0.0f;
+        float minRmsEnvelope = 1.0f;
+
+        for (double testSr : { 44100.0, 48000.0, 96000.0 })
+        {
+            pitchdsp::VoxPitchProEngine eng;
+            eng.prepare(testSr);
+            pitchdsp::VoxPitchProEngine::Params p;
+            p.voiceType = pitchdsp::VoxPitchProEngine::LowMale;
+            p.keyRoot = 7;   // G
+            p.scaleType = 1; // Major
+            p.retuneSpeedMs = 0.0f;
+            p.classicMode = true; // 0ms Hard-Tune!
+            p.formantPreserve = true;
+
+            const int blockSizes[7] = { 19, 64, 137, 256, 43, 128, 311 }; // FL Studio variable buffer torture
+            std::vector<float> bufL(512), bufR(512);
+            double ph = 0.0;
+            float yPrev1 = 0.0f, yPrev2 = 0.0f;
+            int totalProcessed = 0;
+            double envSqAcc = 0.0;
+            int envSamplesAcc = 0;
+            const int envWindowSamples = static_cast<int>(testSr * 0.025); // 25 ms (~2.5 glottal cycles @ 100 Hz)
+
+            for (int blk = 0; blk < 95; ++blk)
+            {
+                const int n = blockSizes[blk % 7];
+                if (blk == 55) p.hqMode = true; // toggle Live -> HQ mid-note!
+                for (int i = 0; i < n; ++i)
+                {
+                    const double t = static_cast<double>(totalProcessed + i) / testSr;
+                    // Realistic glottal vowel: weak f0 (0.08), HUGE F1 harmonics 5..7 (0.24, 0.28, 0.18)!
+                    const double f0 = 103.5 + 1.8 * std::sin(2.0 * kPi * 5.2 * t);
+                    ph += 2.0 * kPi * f0 / testSr;
+                    const float vox = static_cast<float>(
+                        0.08 * std::sin(ph)
+                      + 0.10 * std::sin(2.0 * ph + 0.3)
+                      + 0.12 * std::sin(3.0 * ph + 0.7)
+                      + 0.24 * std::sin(5.0 * ph + 1.1)
+                      + 0.28 * std::sin(6.0 * ph + 0.4)
+                      + 0.16 * std::sin(7.0 * ph + 1.9));
+                    bufL[static_cast<size_t>(i)] = bufR[static_cast<size_t>(i)] = vox * 0.55f;
+                }
+                eng.process(bufL.data(), bufR.data(), n, p);
+
+                if (totalProcessed > static_cast<int>(testSr * 0.08))
+                {
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const float y = bufL[static_cast<size_t>(i)];
+                        if (!std::isfinite(y)) formantMaleClean = false;
+                        const float d2 = std::abs(y - 2.0f * yPrev1 + yPrev2) * static_cast<float>(testSr / 48000.0);
+                        worstCurvature = std::max(worstCurvature, d2);
+                        yPrev2 = yPrev1;
+                        yPrev1 = y;
+                        envSqAcc += static_cast<double>(y) * static_cast<double>(y);
+                        if (++envSamplesAcc >= envWindowSamples)
+                        {
+                            minRmsEnvelope = std::min(minRmsEnvelope, static_cast<float>(std::sqrt(envSqAcc / envSamplesAcc)));
+                            envSqAcc = 0.0;
+                            envSamplesAcc = 0;
+                        }
+                    }
+                }
+                else
+                {
+                    yPrev2 = (n >= 2) ? bufL[static_cast<size_t>(n - 2)] : yPrev1;
+                    yPrev1 = bufL[static_cast<size_t>(n - 1)];
+                }
+                totalProcessed += n;
+            }
+        }
+        std::cout << "  [INFO] Formant-heavy 103Hz Male 0ms Hard-Tune: maxCurvature=" << worstCurvature
+                  << ", minBlockRms=" << minRmsEnvelope << "\n";
+        check(formantMaleClean && worstCurvature < 0.16f && minRmsEnvelope > 0.08f,
+              "Formant-dominant low male vocal (44.1/48/96k + irregular FL buffers + HQ switch) has ZERO clicks or dropouts");
+
+        // Torture B: -12 Semitone Octave-Down Shift (verifies COLA overlap never starves or buzzes!)
+        {
+            pitchdsp::VoxPitchProEngine eng;
+            eng.prepare(sr);
+            pitchdsp::VoxPitchProEngine::Params p;
+            p.transposeSemi = -12.0f;
+            p.retuneSpeedMs = 5.0f;
+            p.formantPreserve = true;
+
+            std::vector<float> bufL(256), bufR(256);
+            double ph = 0.0;
+            float prev = 0.0f, maxStepDown = 0.0f, minBlockRms = 1.0f;
+            for (int blk = 0; blk < 45; ++blk)
+            {
+                for (int i = 0; i < 256; ++i)
+                {
+                    ph += 2.0 * kPi * 240.0 / sr;
+                    const float s = static_cast<float>(0.40 * std::sin(ph) + 0.18 * std::sin(2.0 * ph) + 0.09 * std::sin(3.0 * ph));
+                    bufL[static_cast<size_t>(i)] = bufR[static_cast<size_t>(i)] = s;
+                }
+                eng.process(bufL.data(), bufR.data(), 256, p);
+                if (blk > 10)
+                {
+                    double sq = 0.0;
+                    for (float y : bufL)
+                    {
+                        maxStepDown = std::max(maxStepDown, std::abs(y - prev));
+                        prev = y;
+                        sq += static_cast<double>(y) * static_cast<double>(y);
+                    }
+                    minBlockRms = std::min(minBlockRms, static_cast<float>(std::sqrt(sq / 256.0)));
+                }
+                else prev = bufL.back();
+            }
+            std::cout << "  [INFO] -12st Octave-Down COLA: maxStep=" << maxStepDown << ", minBlockRms=" << minBlockRms << "\n";
+            check(maxStepDown < 0.09f && minBlockRms > 0.18f,
+                  "-12st Octave-Down COLA overlap stays smooth with zero window-starvation dropouts");
+        }
+
+        // Torture C: Note-Boundary Hovering (C4 + 49..51 cents micro-jitter in Chromatic 0ms Classic Mode!)
+        // Without Schmitt-trigger hysteresis, targetMidi chatters C4<->C#4 every 2ms!
+        {
+            pitchdsp::VoxPitchProEngine eng;
+            eng.prepare(sr);
+            pitchdsp::VoxPitchProEngine::Params p;
+            p.scaleType = pitchdsp::VoxPitchProEngine::Chromatic;
+            p.retuneSpeedMs = 0.0f;
+            p.classicMode = true;
+
+            std::vector<float> bufL(128), bufR(128);
+            double ph = 0.0;
+            int targetFlips = 0;
+            int prevTarget = -1;
+            for (int blk = 0; blk < 60; ++blk)
+            {
+                for (int i = 0; i < 128; ++i)
+                {
+                    const double t = (blk * 128 + i) / sr;
+                    // Hover right at MIDI 60.50 +- 0.06 semitones (boundary between C4 and C#4!)
+                    const double hoverMidi = 60.48 + 0.06 * std::sin(2.0 * kPi * 7.5 * t);
+                    const double hz = 440.0 * std::pow(2.0, (hoverMidi - 69.0) / 12.0);
+                    ph += 2.0 * kPi * hz / sr;
+                    bufL[static_cast<size_t>(i)] = bufR[static_cast<size_t>(i)] = static_cast<float>(0.42 * std::sin(ph));
+                }
+                eng.process(bufL.data(), bufR.data(), 128, p);
+                if (blk > 12)
+                {
+                    const int curT = eng.getTargetMidiNote();
+                    if (prevTarget >= 0 && curT != prevTarget) ++targetFlips;
+                    prevTarget = curT;
+                }
+            }
+            std::cout << "  [INFO] Note-boundary +-6ct jitter target flips=" << targetFlips << "\n";
+            check(targetFlips == 0, "Schmitt-Trigger Scale Hysteresis eliminates note-boundary chatter (0 flips)");
+        }
+
+        // Torture D: Full Syllabic Vocal Phrase (Silence -> Sibilant "SSS" -> Chest Vowel 148Hz ->
+        //            Falsetto Jump 315Hz -> Sibilant "SH" -> Silence) with 0ms Hard-Tune + Harmony + Throat!
+        {
+            pitchdsp::VoxPitchProEngine eng;
+            eng.prepare(sr);
+            pitchdsp::VoxPitchProEngine::Params p;
+            p.voiceType = pitchdsp::VoxPitchProEngine::FullRange;
+            p.keyRoot = 0; p.scaleType = 1;
+            p.retuneSpeedMs = 0.0f;
+            p.classicMode = false;
+            p.throatLengthPct = 128.0f;
+            p.formantShiftSt = -1.5f;
+            p.harm1Interval = 5; // +3rd
+            p.harm2Interval = 7; // +5th
+            p.harmMix = 0.35f;
+
+            std::mt19937 sRng(1337);
+            std::normal_distribution<float> white(0.0f, 1.0f);
+            voxdsp::BiquadFilter sibHpf;
+            sibHpf.makeHighPass(sr, 4800.0, 0.8);
+
+            const int totalSmp = static_cast<int>(sr * 1.10);
+            std::vector<float> l(97), r(97); // prime-number FL Studio buffer size 97!
+            double ph = 0.0;
+            float prevL = 0.0f, maxVowelStep = 0.0f;
+            bool finitePhrase = true;
+            int idx = 0;
+
+            while (idx < totalSmp)
+            {
+                const int chunk = std::min(97, totalSmp - idx);
+                for (int i = 0; i < chunk; ++i)
+                {
+                    const double t = static_cast<double>(idx + i) / sr;
+                    float s = 0.0f;
+                    if (t >= 0.08 && t < 0.20)
+                    {
+                        // Unvoiced "SSS" sibilant (~5..12 kHz) with smooth 10ms attack/release
+                        const float env = static_cast<float>(std::sin(kPi * (t - 0.08) / 0.12));
+                        s = sibHpf.processSample(0, white(sRng)) * 0.18f * env;
+                    }
+                    else if (t >= 0.20 && t < 0.85)
+                    {
+                        // Voiced vowel with sudden chest (148 Hz) -> falsetto (315 Hz) jump at t=0.52s!
+                        const double f0 = (t < 0.52) ? 148.0 : 315.0;
+                        const float env = (t < 0.22) ? static_cast<float>((t - 0.20) / 0.02)
+                                        : (t > 0.82) ? static_cast<float>((0.85 - t) / 0.03) : 1.0f;
+                        ph += 2.0 * kPi * f0 / sr;
+                        s = env * static_cast<float>(0.34 * std::sin(ph) + 0.22 * std::sin(2.0 * ph) + 0.14 * std::sin(4.0 * ph));
+                    }
+                    else if (t >= 0.85 && t < 0.96)
+                    {
+                        const float env = static_cast<float>(std::sin(kPi * (t - 0.85) / 0.11));
+                        s = sibHpf.processSample(0, white(sRng)) * 0.15f * env;
+                    }
+                    l[static_cast<size_t>(i)] = r[static_cast<size_t>(i)] = s;
+                }
+                eng.process(l.data(), r.data(), chunk, p);
+                for (int i = 0; i < chunk; ++i)
+                {
+                    const float y = l[static_cast<size_t>(i)];
+                    if (!std::isfinite(y)) finitePhrase = false;
+                    const double tOut = static_cast<double>(idx + i - eng.getLatencySamples(false)) / sr;
+                    if (tOut >= 0.24 && tOut <= 0.80)
+                        maxVowelStep = std::max(maxVowelStep, std::abs(y - prevL));
+                    prevL = y;
+                }
+                idx += chunk;
+            }
+            std::cout << "  [INFO] Syllabic Phrase (SSS -> 148Hz -> 315Hz -> SH, 97-smp blocks) maxVowelStep=" << maxVowelStep << "\n";
+            check(finitePhrase && maxVowelStep < 0.22f,
+                  "Full syllabic phrase (sibilants + octave jump + harmony + throat + 97-smp blocks) is click-free");
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // 7. Auto-Key Detector (C Major arpeggio C4-E4-G4-A4-C5 -> C Major / A Minor)
     // -----------------------------------------------------------------------
     {

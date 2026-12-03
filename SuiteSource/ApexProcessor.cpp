@@ -202,6 +202,11 @@ static const SuitePreset kSuitePresets[] =
     {
         "16. Init / Neutral Studio Suite",
         {
+            { "gate_bypass", 1.0f }, { "eq_bypass", 1.0f }, { "pre_bypass", 1.0f },
+            { "ds1_bypass", 1.0f }, { "fet_bypass", 1.0f }, { "slow_bypass", 1.0f }, { "mb_bypass", 1.0f },
+            { "meq_bypass", 1.0f }, { "eqp_bypass", 1.0f }, { "ds2_bypass", 1.0f },
+            { "dbl_bypass", 1.0f }, { "chr_bypass", 1.0f }, { "dly_bypass", 1.0f },
+            { "rev_bypass", 1.0f }, { "hall_bypass", 1.0f }, { "air_bypass", 1.0f }, { "lim_bypass", 0.0f },
             { "gate_range", 0.0f },
             { "eq0_en", 0.0f }, { "eq1_gain", 0.0f }, { "eq1_dyn", 0.0f }, { "eq2_gain", 0.0f }, { "eq2_dyn", 0.0f },
             { "eq3_gain", 0.0f }, { "eq3_dyn", 0.0f }, { "eq4_gain", 0.0f }, { "eq4_dyn", 0.0f }, { "eq5_gain", 0.0f }, { "eq5_dyn", 0.0f },
@@ -212,12 +217,171 @@ static const SuitePreset kSuitePresets[] =
             { "eqp_lf_boost", 0.0f }, { "eqp_lf_atten", 0.0f }, { "eqp_hf_boost", 0.0f }, { "eqp_ha_atten", 0.0f },
             { "ds2_range", 0.0f },
             { "dbl_send", 0.0f }, { "chr_send", 0.0f }, { "dly_send", 0.0f }, { "rev_send", 0.0f }, { "hall_send", 0.0f },
+            // Keep the clean true-ceiling safety limiter active; no drive or soft-clip coloration.
             { "air_amt", 0.0f }, { "lim_drive", 0.0f }, { "lim_clip", 0.0f }, { "lim_ceil", -0.1f }
         }
     }
 };
 
+struct PresetCatalogMetadata
+{
+    const char* id;
+    const char* category;
+    const char* description;
+    const char* references;
+    const char* tags;
+};
+
+// Keep this parallel to kSuitePresets: the first 16 host program indices are
+// legacy project data and must never be reordered.
+static constexpr PresetCatalogMetadata kLegacyPresetMetadata[] =
+{
+    { "factory.chart-pop",       "Hip-Hop",   "Balanced, bright lead chain with controlled low-mid cleanup.", "Chart-pop vocal", "clean, polished, forward" },
+    { "factory.classic-gold",    "Hip-Hop",   "Classic hardware-style weight with restrained tube-EQ air.", "Classic studio vocals", "warm, smooth, balanced" },
+    { "factory.melodic-trap",    "Trap",      "Melodic rap starting point with firm tuning and a spacious tail.", "Melodic trap", "tuned, wide, atmospheric" },
+    { "factory.velvet-rnb",      "R&B",       "Soft tube warmth, opto leveling and a wide but tucked space.", "Contemporary R&B", "warm, soft, lush" },
+    { "factory.modern-punch",    "Hip-Hop",   "Forward transient control with a dense modern center.", "Modern punch vocals", "punchy, dense, forward" },
+    { "factory.duo-punch",       "Emo-Rap",   "Punchy FET character and a smooth leveler for expressive leads.", "Alternative rap", "punchy, expressive" },
+    { "factory.slx-silk",        "R&B",       "Silky top and gentle opto-style leveling.", "Smooth vocal leads", "silky, smooth, bright" },
+    { "factory.seeker-iron",     "Hip-Hop",   "Iron-colored drive and measured vocal leveling.", "Character rap", "gritty, warm, focused" },
+    { "factory.molotok-attitude","Rage",      "Aggressive parallel FET energy with dense modern control.", "Aggressive rap", "aggressive, dense, distorted" },
+    { "factory.hyperpop-ott",    "Hyperpop",  "Bright OTT lift, stereo motion and a long shimmer space.", "Hyperpop vocals", "bright, wide, shiny" },
+    { "factory.80s-gated",       "Hip-Hop",   "Gated reverb and chorus for an intentionally retro vocal.", "Retro vocal effects", "gated, chorus, retro" },
+    { "factory.airy-female-pop", "R&B",       "Air-forward vocal chain with gentle sibilance control.", "Airy pop leads", "airy, smooth, polished" },
+    { "factory.deep-baritone",   "Hip-Hop",   "Low-voice cleanup and restrained top-end processing.", "Baritone / voiceover", "deep, dry, controlled" },
+    { "factory.dry-rap",         "Hip-Hop",   "Dry, close and forward rap chain with restrained space.", "Dry rap vocals", "dry, close, forward" },
+    { "factory.intimate-rnb",    "R&B",       "Intimate tube tone, gentle dynamics and soft space.", "Acoustic / intimate R&B", "intimate, warm, gentle" },
+    { "factory.init",            "Studio / Legacy", "Neutral starting point with processing mostly reduced.", "Neutral starting point", "neutral, init, clean" }
+};
+
+struct DeutschrapCorePreset
+{
+    const char* id;
+    const char* name;
+    const char* references;
+    const char* description;
+    const char* tags;
+    std::initializer_list<std::pair<const char*, float>> values;
+};
+
+// Development reference names are intentionally visible per the user's request.
+// They are inspirations only and do not imply endorsement or exact artist matching.
+static const DeutschrapCorePreset kDeutschrapPresets[] =
+{
+    { "de-berlin-night-air", "Berlin Night Air", "Ufo 361",
+      "Wide, glossy melodic lead with a controlled center and a soft high shelf.",
+      "Berlin, melodic, airy, wide",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 8.0f }, { "pt_flex", 12.0f }, { "pt_human", 8.0f },
+          { "mac_cleanup", 54.0f }, { "mac_comp", 56.0f }, { "mac_air", 62.0f }, { "mac_width", 58.0f }, { "mac_space", 54.0f },
+          { "pre_model", 1.0f }, { "pre_drive", 5.5f }, { "fet_rev", 1.0f }, { "fet_ratio", 1.0f }, { "fet_input", 22.0f },
+          { "slow_model", 2.0f }, { "slow_pr", 4.8f }, { "eqp_hf_boost", 4.0f },
+          { "dbl_send", 16.0f }, { "dly_send", 16.0f }, { "dly_duck", 68.0f }, { "hall_type", 1.0f }, { "hall_send", 15.0f }
+      } },
+    { "de-heartbreak-cloud", "Heartbreak Cloud", "T-Low, Lil Peep",
+      "Softer tuning movement, darker tone and a long, tucked emotional tail.",
+      "emotional, dark, melodic, soft",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 22.0f }, { "pt_flex", 34.0f }, { "pt_human", 42.0f },
+          { "mac_cleanup", 48.0f }, { "mac_warmth", 58.0f }, { "mac_comp", 46.0f }, { "mac_air", 42.0f }, { "mac_width", 50.0f }, { "mac_space", 62.0f },
+          { "pre_model", 1.0f }, { "pre_drive", 6.5f }, { "fet_ratio", 0.0f }, { "fet_input", 20.0f },
+          { "slow_model", 2.0f }, { "slow_pr", 4.6f }, { "eqp_hf_boost", 2.0f }, { "ds2_range", 4.0f },
+          { "dly_send", 14.0f }, { "dly_duck", 72.0f }, { "rev_send", 16.0f }, { "hall_send", 20.0f }
+      } },
+    { "de-psychedelic-wide", "Psychedelic Wide Lead", "Travis Scott",
+      "Harder pitch lock, saturated midrange and clearly ducked stereo throws.",
+      "hard-tuned, saturated, wide, delay",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 2.0f }, { "pt_flex", 0.0f }, { "pt_classic", 1.0f },
+          { "mac_cleanup", 56.0f }, { "mac_warmth", 62.0f }, { "mac_comp", 62.0f }, { "mac_air", 55.0f }, { "mac_width", 72.0f }, { "mac_space", 68.0f },
+          { "pre_model", 3.0f }, { "pre_drive", 9.0f }, { "fet_rev", 1.0f }, { "fet_ratio", 1.0f }, { "fet_input", 23.0f },
+          { "slow_model", 5.0f }, { "slow_pr", 5.3f }, { "mb_depth", 46.0f },
+          { "dbl_send", 22.0f }, { "dly_mode", 1.0f }, { "dly_div", 2.0f }, { "dly_send", 22.0f }, { "dly_duck", 75.0f },
+          { "hall_type", 1.0f }, { "hall_send", 20.0f }, { "air_amt", 34.0f }
+      } },
+    { "de-makko-warm-bounce", "Warm Night Ride", "Makko",
+      "Relaxed tuning, warm preamp drive and a steady, close vocal image.",
+      "warm, relaxed, close, bounce",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 28.0f }, { "pt_flex", 46.0f }, { "pt_human", 38.0f },
+          { "mac_cleanup", 46.0f }, { "mac_warmth", 64.0f }, { "mac_comp", 48.0f }, { "mac_air", 45.0f }, { "mac_width", 38.0f }, { "mac_space", 38.0f },
+          { "pre_model", 1.0f }, { "pre_drive", 8.0f }, { "fet_rev", 2.0f }, { "fet_input", 20.5f },
+          { "slow_model", 3.0f }, { "slow_pr", 4.8f }, { "slow_makeup", 2.2f },
+          { "eqp_lf_boost", 2.2f }, { "dly_send", 10.0f }, { "rev_send", 8.0f }, { "air_amt", 22.0f }
+      } },
+    { "de-kwame-dry-forward", "Dry Forward Rap", "Kwam.E",
+      "Low-space, dry and articulate with restrained brightness and clear compression.",
+      "dry, articulate, close, forward",
+      {
+          { "pt_bypass", 1.0f }, { "mac_cleanup", 60.0f }, { "mac_warmth", 48.0f }, { "mac_comp", 64.0f },
+          { "mac_air", 50.0f }, { "mac_width", 24.0f }, { "mac_space", 18.0f },
+          { "gate_thresh", -43.0f }, { "gate_range", 18.0f }, { "eq1_gain", -2.8f }, { "eq2_dyn", -4.5f },
+          { "pre_model", 3.0f }, { "pre_drive", 6.0f }, { "fet_rev", 1.0f }, { "fet_ratio", 1.0f }, { "fet_input", 23.0f },
+          { "slow_model", 5.0f }, { "slow_pr", 5.0f }, { "mb_depth", 36.0f },
+          { "dbl_send", 4.0f }, { "chr_send", 0.0f }, { "dly_send", 3.0f }, { "rev_send", 2.0f }, { "hall_send", 0.0f }
+      } },
+    { "de-lugatti-dusty-room", "Dusty Room Flow", "Lugatti",
+      "Gently driven, slightly dark and centered, with just enough room to breathe.",
+      "dusty, dark, intimate, textured",
+      {
+          { "pt_bypass", 1.0f }, { "mac_cleanup", 55.0f }, { "mac_warmth", 61.0f }, { "mac_comp", 54.0f },
+          { "mac_air", 39.0f }, { "mac_width", 34.0f }, { "mac_space", 32.0f },
+          { "gate_thresh", -48.0f }, { "pre_model", 3.0f }, { "pre_drive", 8.5f }, { "pre_tone", -0.15f },
+          { "fet_rev", 0.0f }, { "fet_input", 22.0f }, { "slow_model", 0.0f }, { "slow_pr", 4.8f },
+          { "eqp_hf_boost", 1.2f }, { "air_amt", 12.0f }, { "dbl_send", 8.0f }, { "dly_send", 8.0f },
+          { "dly_duck", 62.0f }, { "rev_send", 10.0f }, { "hall_send", 4.0f }
+      } },
+    { "de-nibor-cold-melody", "Cold Melodic Rap", "Nibor",
+      "A clear melodic lead with a cool top, moderate correction and a short stereo halo.",
+      "cold, melodic, clear, modern",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 13.0f }, { "pt_flex", 20.0f }, { "pt_human", 20.0f },
+          { "mac_cleanup", 52.0f }, { "mac_warmth", 46.0f }, { "mac_comp", 56.0f }, { "mac_air", 57.0f }, { "mac_width", 54.0f }, { "mac_space", 48.0f },
+          { "pre_model", 0.0f }, { "pre_drive", 4.0f }, { "fet_ratio", 1.0f }, { "fet_input", 21.0f },
+          { "slow_model", 2.0f }, { "slow_pr", 4.8f }, { "eqp_hf_boost", 3.2f },
+          { "dbl_send", 14.0f }, { "dly_send", 12.0f }, { "dly_duck", 72.0f }, { "hall_send", 11.0f }
+      } },
+    { "de-souly-indie-air", "Indie Air Lead", "Souly",
+      "More natural pitch movement, a gentle leveler and a soft, airy space.",
+      "indie, natural, airy, expressive",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 42.0f }, { "pt_flex", 62.0f }, { "pt_human", 58.0f },
+          { "mac_cleanup", 45.0f }, { "mac_warmth", 53.0f }, { "mac_comp", 42.0f }, { "mac_air", 58.0f }, { "mac_width", 46.0f }, { "mac_space", 52.0f },
+          { "pre_model", 0.0f }, { "pre_drive", 3.0f }, { "fet_input", 19.5f }, { "slow_model", 2.0f }, { "slow_pr", 4.4f },
+          { "ds1_range", 2.8f }, { "ds2_range", 3.5f }, { "eqp_hf_boost", 3.0f },
+          { "dbl_send", 10.0f }, { "dly_send", 8.0f }, { "rev_send", 10.0f }, { "hall_send", 11.0f }
+      } },
+    { "de-bedroom-confession", "Bedroom Confession", "Neji.mp3, absent",
+      "Intimate, restrained and forgiving for close or rough demo vocals.",
+      "bedroom, intimate, demo, soft",
+      {
+          { "pt_bypass", 1.0f }, { "mac_cleanup", 47.0f }, { "mac_warmth", 57.0f }, { "mac_comp", 46.0f },
+          { "mac_air", 38.0f }, { "mac_width", 26.0f }, { "mac_space", 30.0f },
+          { "gate_thresh", -54.0f }, { "gate_range", 12.0f }, { "pre_model", 1.0f }, { "pre_drive", 4.0f },
+          { "fet_input", 19.0f }, { "slow_model", 2.0f }, { "slow_pr", 4.3f },
+          { "ds1_range", 2.5f }, { "ds2_range", 3.0f }, { "dbl_send", 4.0f }, { "dly_send", 5.0f },
+          { "rev_send", 8.0f }, { "hall_send", 3.0f }, { "air_amt", 10.0f }
+      } },
+    { "de-underground-bounce", "Underground Bounce", "Wurms, Cuzy",
+      "A punchier, slightly rougher center with limited width and a short ducked delay.",
+      "underground, rough, punchy, bounce",
+      {
+          { "pt_bypass", 0.0f }, { "pt_scale", 0.0f }, { "pt_retune", 18.0f }, { "pt_flex", 24.0f },
+          { "mac_cleanup", 56.0f }, { "mac_warmth", 59.0f }, { "mac_comp", 65.0f },
+          { "mac_air", 46.0f }, { "mac_width", 35.0f }, { "mac_space", 34.0f },
+          { "pre_model", 3.0f }, { "pre_drive", 8.0f }, { "fet_rev", 4.0f }, { "fet_ratio", 1.0f }, { "fet_input", 23.0f },
+          { "slow_model", 10.0f }, { "slow_pr", 5.2f }, { "slow_knee", 0.48f }, { "mb_depth", 42.0f },
+          { "dly_mode", 2.0f }, { "dly_sync", 0.0f }, { "dly_time", 115.0f }, { "dly_send", 12.0f }, { "dly_duck", 70.0f },
+          { "rev_send", 5.0f }, { "hall_send", 0.0f }, { "lim_clip", 28.0f }
+      } }
+};
+
 constexpr int kNumSuitePresets = static_cast<int>(std::size(kSuitePresets));
+constexpr int kNumDeutschrapCorePresets = static_cast<int>(std::size(kDeutschrapPresets));
+constexpr int kNumDeutschrapRoles = 3;
+constexpr int kFirstDeutschrapProgram = kNumSuitePresets;
+constexpr int kNumDeutschrapPrograms = kNumDeutschrapCorePresets * kNumDeutschrapRoles;
+constexpr int kNumAllSuitePresets = kNumSuitePresets + kNumDeutschrapPrograms;
 
 // ============================================================================
 // Module-local presets. Each bank writes only its own module's parameter IDs,
@@ -883,6 +1047,16 @@ void ApexVocalSuiteProcessor::pollAndApplyAutoAnalysis()
     if (!autoAnalyzer.popCompletedSettings(s))
         return;
 
+    if (!s.valid)
+    {
+        autoAnalyzeLastValid  = false;
+        autoAnalyzeStatusText = "NO VOCAL DETECTED - SAFE SETTINGS KEPT";
+        return;
+    }
+
+    autoAnalyzeLastValid  = true;
+    autoAnalyzeStatusText = "CALIBRATED (" + juce::String(s.detectedRmsDb, 1) + " dBFS -> -18.5 dB)";
+
     undoManager.beginNewTransaction("Auto Vocal Analyze");
     auto setPlain = [this](const char* id, float val)
     {
@@ -905,6 +1079,27 @@ void ApexVocalSuiteProcessor::pollAndApplyAutoAnalysis()
     setPlain("ds1_thresh", s.deEssThreshDb);
     setPlain("fet_input", s.fetInputDb);
     setPlain("slow_pr", s.slowPeakRed);
+}
+
+void ApexVocalSuiteProcessor::sanitizeLoadedParameters()
+{
+    for (auto* param : getParameters())
+    {
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*>(param))
+        {
+            const auto& range = rp->getNormalisableRange();
+            const float norm  = rp->getValue();
+            if (!std::isfinite(norm) || norm < 0.0f || norm > 1.0f)
+            {
+                rp->setValueNotifyingHost(rp->getDefaultValue());
+                continue;
+            }
+            const float plain = rp->convertFrom0to1(norm);
+            const float legal = range.snapToLegalValue(std::clamp(plain, range.start, range.end));
+            if (!std::isfinite(plain) || std::abs(legal - plain) > 1.0e-4f)
+                rp->setValueNotifyingHost(rp->convertTo0to1(legal));
+        }
+    }
 }
 
 void ApexVocalSuiteProcessor::pollAndApplyMultibandLearn()
@@ -1094,6 +1289,7 @@ bool ApexVocalSuiteProcessor::loadUserPresetFromFile(const juce::File& file)
     isUpdatingLinkedGain.store(true, std::memory_order_relaxed);
     auto tree = juce::ValueTree::fromXml(*xml);
     apvts.replaceState(tree);
+    sanitizeLoadedParameters();
     customPresetName = file.getFileNameWithoutExtension();
     activeMbStylePreset = -1;
     lastInputGainDb.store(cp.inGain->load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -1243,13 +1439,30 @@ void ApexVocalSuiteProcessor::updateOversamplingLatency(int osIndex, bool syncHo
     const float pitchLatHost = ptBypass ? 0.0f : static_cast<float>(pitchEngine.getLatencySamples(ptHq));
     const float totalLatF    = latF + deEssLatHost + limLatHost + pitchLatHost;
 
-    currentLatencyFloat   = totalLatF;
-    currentLatencySamples = static_cast<int>(std::round(totalLatF));
-    dryDelayLine.reset();
-    dryDelayLine.setDelay(totalLatF);
-
-    if (wasInitialized)
-        osFadeRemaining = osFadeTotalSamples;
+    if (!wasInitialized)
+    {
+        previousLatencyFloat       = totalLatF;
+        currentLatencyFloat        = totalLatF;
+        currentLatencySamples      = static_cast<int>(std::round(totalLatF));
+        latencyTransitionTotal     = 0;
+        latencyTransitionRemaining = 0;
+        osFadeRemaining            = 0;
+        dryDelayLine.reset();
+        dryDelayLine.setDelay(totalLatF);
+    }
+    else
+    {
+        // Live playback transition: NEVER zero dryDelayLine! Smoothly dual-tap crossfade old->new delay
+        // and crossfade wet over dryBuffer so OS / Pitch / HQ switches have ZERO dropout & ZERO click!
+        previousLatencyFloat       = currentLatencyFloat;
+        currentLatencyFloat        = totalLatF;
+        currentLatencySamples      = static_cast<int>(std::round(totalLatF));
+        latencyTransitionTotal     = osFadeTotalSamples;
+        latencyTransitionRemaining = osFadeTotalSamples;
+        dryDelayLine.setDelay(totalLatF);
+        if (osChanged)
+            osFadeRemaining = osFadeTotalSamples;
+    }
 
     if (syncHostReport)
     {
@@ -1549,23 +1762,39 @@ void ApexVocalSuiteProcessor::processSingleChunk(juce::AudioBuffer<float>& buffe
     }
 
     float inPeak = 0.0f;
-    const bool useDryDelay = (currentLatencyFloat > 0.01f);
-    for (int ch = 0; ch < numChannels; ++ch)
+    const bool needDelayLine = (currentLatencyFloat > 0.01f) || (latencyTransitionRemaining > 0) || (previousLatencyFloat > 0.01f);
+    for (int i = 0; i < numSamples; ++i)
     {
-        const float* src = buffer.getReadPointer(ch);
-        float* dryDst = dryBuffer.getWritePointer(ch);
-        for (int i = 0; i < numSamples; ++i)
+        float latBlend = 1.0f;
+        if (latencyTransitionRemaining > 0 && latencyTransitionTotal > 0)
         {
-            const float s = src[i];
+            latBlend = 1.0f - static_cast<float>(latencyTransitionRemaining) / static_cast<float>(latencyTransitionTotal);
+            --latencyTransitionRemaining;
+        }
+
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            const float s = buffer.getReadPointer(ch)[i];
             inPeak = std::max(inPeak, std::abs(s));
-            if (useDryDelay)
+            // Always push into dryDelayLine so live 1x -> 2x/Pitch transitions already have continuous history!
+            dryDelayLine.pushSample(ch, s);
+            if (needDelayLine)
             {
-                dryDelayLine.pushSample(ch, s);
-                dryDst[i] = dryDelayLine.popSample(ch);
+                if (latBlend < 0.9999f)
+                {
+                    const float oldTap = dryDelayLine.popSample(ch, previousLatencyFloat, false);
+                    const float newTap = dryDelayLine.popSample(ch, currentLatencyFloat, true);
+                    dryBuffer.getWritePointer(ch)[i] = (1.0f - latBlend) * oldTap + latBlend * newTap;
+                }
+                else
+                {
+                    dryBuffer.getWritePointer(ch)[i] = dryDelayLine.popSample(ch, currentLatencyFloat, true);
+                }
             }
             else
             {
-                dryDst[i] = s;
+                (void)dryDelayLine.popSample(ch, 0.0f, true);
+                dryBuffer.getWritePointer(ch)[i] = s;
             }
         }
     }
@@ -1597,6 +1826,13 @@ void ApexVocalSuiteProcessor::processSingleChunk(juce::AudioBuffer<float>& buffe
         pitchEngine.process(buffer.getWritePointer(0),
                             numChannels > 1 ? buffer.getWritePointer(1) : nullptr,
                             numSamples, pitchParams);
+    }
+    else
+    {
+        // Keep ring buffer primed at 0 samples latency so enabling Pitch Pro mid-vocal never clicks or drops out!
+        pitchEngine.feedBypassedBlock(buffer.getReadPointer(0),
+                                      numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
+                                      numSamples);
     }
 
     juce::dsp::AudioBlock<float> mainBlock(buffer);
@@ -1730,7 +1966,8 @@ void ApexVocalSuiteProcessor::processSingleChunk(juce::AudioBuffer<float>& buffe
         const float dry = 1.0f - wet;
 
         float fadeGain = 1.0f;
-        if (osFadeRemaining > 0)
+        const bool inOsCrossfade = (osFadeRemaining > 0);
+        if (inOsCrossfade)
         {
             fadeGain = 1.0f - static_cast<float>(osFadeRemaining) / static_cast<float>(osFadeTotalSamples);
             --osFadeRemaining;
@@ -1738,10 +1975,13 @@ void ApexVocalSuiteProcessor::processSingleChunk(juce::AudioBuffer<float>& buffe
 
         for (int ch = 0; ch < numChannels; ++ch)
         {
+            const float drySample = dryBuffer.getReadPointer(ch)[i];
             float w = buffer.getWritePointer(ch)[i] * outG;
             if (!std::isfinite(w)) w = 0.0f;
             w = std::clamp(w, -4.0f, 4.0f);
-            const float f = (dry * dryBuffer.getReadPointer(ch)[i] + wet * w) * fadeGain;
+            const float targetMixed = dry * drySample + wet * w;
+            // Crossfade from continuous drySample into settled oversampled wet stream (ZERO mute dropout!)
+            const float f = inOsCrossfade ? ((1.0f - fadeGain) * drySample + fadeGain * targetMixed) : targetMixed;
             buffer.getWritePointer(ch)[i] = f;
             outPeak = std::max(outPeak, std::abs(f));
         }
@@ -1749,20 +1989,76 @@ void ApexVocalSuiteProcessor::processSingleChunk(juce::AudioBuffer<float>& buffe
     meterOutDb.store(voxdsp::linToDbF(outPeak), std::memory_order_relaxed);
 }
 
-int ApexVocalSuiteProcessor::getNumPrograms() { return kNumSuitePresets; }
+int ApexVocalSuiteProcessor::getNumPrograms() { return kNumAllSuitePresets; }
 
 const juce::String ApexVocalSuiteProcessor::getProgramName(int index)
 {
     if (index >= 0 && index < kNumSuitePresets)
         return kSuitePresets[index].name;
+    if (index >= kFirstDeutschrapProgram && index < kNumAllSuitePresets)
+    {
+        const int relative = index - kFirstDeutschrapProgram;
+        const int coreIndex = relative / kNumDeutschrapRoles;
+        const int roleIndex = relative % kNumDeutschrapRoles;
+        static constexpr const char* kRoleNames[kNumDeutschrapRoles] = { "Lead", "Ad-lib", "Double" };
+        return juce::String(kDeutschrapPresets[coreIndex].name) + " — " + kRoleNames[roleIndex];
+    }
     return {};
+}
+
+juce::StringArray ApexVocalSuiteProcessor::getPresetCategories()
+{
+    return { "Hip-Hop", "Trap", "R&B", "Emo-Rap", "Deutschrap", "Hyperpop", "Rage", "Drill", "Studio / Legacy" };
+}
+
+ApexVocalSuiteProcessor::PresetCatalogInfo ApexVocalSuiteProcessor::getPresetCatalogInfo(int programIndex) const
+{
+    if (programIndex >= 0 && programIndex < kNumSuitePresets)
+    {
+        const auto& m = kLegacyPresetMetadata[programIndex];
+        return { m.id, m.category, m.description, m.references, m.tags, "Full Chain" };
+    }
+
+    if (programIndex >= kFirstDeutschrapProgram && programIndex < kNumAllSuitePresets)
+    {
+        const int relative = programIndex - kFirstDeutschrapProgram;
+        const int coreIndex = relative / kNumDeutschrapRoles;
+        const int roleIndex = relative % kNumDeutschrapRoles;
+        static constexpr const char* kRoleIds[kNumDeutschrapRoles] = { "lead", "adlib", "double" };
+        static constexpr const char* kRoleNames[kNumDeutschrapRoles] = { "Lead", "Ad-lib", "Double" };
+        const auto& p = kDeutschrapPresets[coreIndex];
+        return { juce::String(p.id) + "." + kRoleIds[roleIndex], "Deutschrap",
+                 p.description, p.references, p.tags, kRoleNames[roleIndex] };
+    }
+
+    return {};
+}
+
+bool ApexVocalSuiteProcessor::isPresetFavorite(const juce::String& presetId) const
+{
+    if (presetId.isEmpty())
+        return false;
+    const juce::ScopedLock lock(presetFavoriteLock);
+    return favoritePresetIds.contains(presetId);
+}
+
+void ApexVocalSuiteProcessor::setPresetFavorite(const juce::String& presetId, bool shouldBeFavorite)
+{
+    if (presetId.isEmpty())
+        return;
+
+    const juce::ScopedLock lock(presetFavoriteLock);
+    if (shouldBeFavorite)
+        favoritePresetIds.addIfNotAlreadyThere(presetId);
+    else
+        favoritePresetIds.removeString(presetId);
 }
 
 void ApexVocalSuiteProcessor::changeProgramName(int, const juce::String&) {}
 
 void ApexVocalSuiteProcessor::setCurrentProgram(int index)
 {
-    if (index < 0 || index >= kNumSuitePresets)
+    if (index < 0 || index >= kNumAllSuitePresets)
         return;
 
     currentPresetIndex = index;
@@ -1780,16 +2076,73 @@ void ApexVocalSuiteProcessor::setCurrentProgram(int index)
     if (auto* osP = apvts.getParameter("oversampling"))
         osP->setValueNotifyingHost(osP->convertTo0to1(keepOs));
 
-    // 2. Apply Chart Pop baseline (Preset 0) then target preset overrides
-    for (const auto& [id, val] : kSuitePresets[0].values)
-        if (auto* p = apvts.getParameter(id))
-            p->setValueNotifyingHost(p->convertTo0to1(val));
+    // 2. Most factory sounds inherit the authored Chart Pop starting chain.
+    // Init / Neutral is intentionally exempt: it must begin from true APVTS
+    // defaults so the name corresponds to a clean reference state.
+    if (index != 15)
+        for (const auto& [id, val] : kSuitePresets[0].values)
+            if (auto* p = apvts.getParameter(id))
+                p->setValueNotifyingHost(p->convertTo0to1(val));
 
-    if (index != 0)
+    if (index > 0 && index < kNumSuitePresets)
     {
         for (const auto& [id, val] : kSuitePresets[index].values)
             if (auto* p = apvts.getParameter(id))
                 p->setValueNotifyingHost(p->convertTo0to1(val));
+    }
+    else if (index >= kFirstDeutschrapProgram)
+    {
+        const int relative = index - kFirstDeutschrapProgram;
+        const int coreIndex = relative / kNumDeutschrapRoles;
+        const int roleIndex = relative % kNumDeutschrapRoles;
+        const auto& core = kDeutschrapPresets[coreIndex];
+        for (const auto& [id, val] : core.values)
+            if (auto* p = apvts.getParameter(id))
+                p->setValueNotifyingHost(p->convertTo0to1(val));
+
+        auto current = [this](const char* id) noexcept
+        {
+            const auto* value = apvts.getRawParameterValue(id);
+            return value != nullptr ? value->load(std::memory_order_relaxed) : 0.0f;
+        };
+        auto setValue = [this](const char* id, float value)
+        {
+            if (auto* p = apvts.getParameter(id))
+            {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost(p->convertTo0to1(value));
+                p->endChangeGesture();
+            }
+        };
+
+        // Role variants are intentional bounded mixes, not random perturbations.
+        // Lead uses the authored base. Ad-libs add controlled throws and width;
+        // doubles favor short stereo thickening while reducing long ambience.
+        if (roleIndex == 1)
+        {
+            setValue("mac_width", 76.0f);
+            setValue("mac_space", 72.0f);
+            setValue("dbl_send", std::min(48.0f, current("dbl_send") + 10.0f));
+            setValue("chr_send", std::min(35.0f, current("chr_send") + 5.0f));
+            setValue("dly_send", std::min(48.0f, current("dly_send") + 8.0f));
+            setValue("dly_duck", std::max(68.0f, current("dly_duck")));
+            setValue("rev_send", std::min(42.0f, current("rev_send") + 6.0f));
+            setValue("hall_send", std::min(42.0f, current("hall_send") + 8.0f));
+        }
+        else if (roleIndex == 2)
+        {
+            setValue("mac_width", 80.0f);
+            setValue("mac_space", 32.0f);
+            setValue("dbl_send", std::max(26.0f, current("dbl_send")));
+            setValue("dbl_detune", std::max(48.0f, current("dbl_detune")));
+            setValue("dbl_delay", std::max(18.0f, current("dbl_delay")));
+            setValue("dbl_width", 100.0f);
+            setValue("chr_send", std::min(24.0f, current("chr_send") + 4.0f));
+            setValue("fet_mix", std::min(85.0f, current("fet_mix")));
+            setValue("slow_mix", std::min(85.0f, current("slow_mix")));
+            setValue("rev_send", current("rev_send") * 0.60f);
+            setValue("hall_send", current("hall_send") * 0.50f);
+        }
     }
 
     lastInputGainDb.store(cp.inGain->load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -1806,8 +2159,14 @@ void ApexVocalSuiteProcessor::getStateInformation(juce::MemoryBlock& destData)
 
     auto state = apvts.copyState();
     state.setProperty("presetIndex", currentPresetIndex, nullptr);
+    state.setProperty("currentPresetId", getPresetCatalogInfo(currentPresetIndex).id, nullptr);
     state.setProperty("customPresetName", customPresetName, nullptr);
     state.setProperty("activeABSlot", activeABSlot, nullptr);
+    state.setProperty("uiSimpleMode", isSimpleMode(), nullptr);
+    {
+        const juce::ScopedLock lock(presetFavoriteLock);
+        state.setProperty("presetFavorites", favoritePresetIds.joinIntoString("\n"), nullptr);
+    }
 
     // Persist both A/B compare snapshots inside DAW session state!
     for (int s = 0; s < 2; ++s)
@@ -1816,6 +2175,7 @@ void ApexVocalSuiteProcessor::getStateInformation(juce::MemoryBlock& destData)
         {
             juce::ValueTree slotNode("AB_SLOT_" + juce::String(s));
             slotNode.setProperty("presetIndex", abPresetIndices[s], nullptr);
+            slotNode.setProperty("presetId", getPresetCatalogInfo(abPresetIndices[s]).id, nullptr);
             slotNode.setProperty("customName", abCustomNames[s], nullptr);
             slotNode.appendChild(abSnapshots[s].createCopy(), nullptr);
             state.appendChild(slotNode, nullptr);
@@ -1833,9 +2193,28 @@ void ApexVocalSuiteProcessor::setStateInformation(const void* data, int sizeInBy
     {
         isUpdatingLinkedGain.store(true, std::memory_order_relaxed);
         auto tree = juce::ValueTree::fromXml(*xml);
-        currentPresetIndex = tree.getProperty("presetIndex", 0);
+        auto resolvePresetIndex = [this](const juce::var& legacyIndex, const juce::var& stableId) noexcept
+        {
+            const auto id = stableId.toString();
+            if (id.isNotEmpty())
+                for (int i = 0; i < getNumPrograms(); ++i)
+                    if (getPresetCatalogInfo(i).id == id)
+                        return i;
+            return std::clamp(static_cast<int>(legacyIndex), 0, getNumPrograms() - 1);
+        };
+        currentPresetIndex = resolvePresetIndex(tree.getProperty("presetIndex", 0),
+                                                tree.getProperty("currentPresetId", ""));
         customPresetName   = tree.getProperty("customPresetName", "").toString();
         activeABSlot       = std::clamp(static_cast<int>(tree.getProperty("activeABSlot", 0)), 0, 1);
+        auto restoredFavorites = tree.hasProperty("presetFavorites")
+                               ? juce::StringArray::fromLines(tree.getProperty("presetFavorites").toString())
+                               : juce::StringArray {};
+        {
+            const juce::ScopedLock lock(presetFavoriteLock);
+            favoritePresetIds = std::move(restoredFavorites);
+        }
+        if (tree.hasProperty("uiSimpleMode"))
+            setSimpleMode(static_cast<bool>(tree.getProperty("uiSimpleMode")));
 
         // Extract and strip persisted A/B child nodes before replacing APVTS state
         bool restoredAB = false;
@@ -1845,7 +2224,8 @@ void ApexVocalSuiteProcessor::setStateInformation(const void* data, int sizeInBy
             auto slotNode = tree.getChildWithName(tag);
             if (slotNode.isValid() && slotNode.getNumChildren() > 0)
             {
-                abPresetIndices[s] = slotNode.getProperty("presetIndex", 0);
+                abPresetIndices[s] = resolvePresetIndex(slotNode.getProperty("presetIndex", 0),
+                                                       slotNode.getProperty("presetId", ""));
                 abCustomNames[s]   = slotNode.getProperty("customName", "").toString();
                 abSnapshots[s]     = slotNode.getChild(0).createCopy();
                 tree.removeChild(slotNode, nullptr);
@@ -1854,6 +2234,7 @@ void ApexVocalSuiteProcessor::setStateInformation(const void* data, int sizeInBy
         }
 
         apvts.replaceState(tree);
+        sanitizeLoadedParameters();
         if (!restoredAB)
         {
             abSnapshots[0] = apvts.copyState();

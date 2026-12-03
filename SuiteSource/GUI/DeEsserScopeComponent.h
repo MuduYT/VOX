@@ -86,10 +86,14 @@ public:
         g.setFont(juce::FontOptions(7.8f, juce::Font::plain));
         g.setColour(juce::Colour(0xff8fa0b5));
         const juce::String mode = shelf ? "SHELF" : "BELL";
-        const juce::String foot = "BODY " + dbText(bodyDb)
-                                + "   THR " + dbText(thr)
-                                + "   GR " + dbText(-grDb)
-                                + "   " + mode;
+        const juce::String foot = (getWidth() < 210)
+            ? ("B " + juce::String(juce::roundToInt(bodyDb))
+               + "  T " + juce::String(juce::roundToInt(thr))
+               + "  GR -" + juce::String(grDb, 1) + "  " + mode)
+            : ("BODY " + dbText(bodyDb)
+               + "   THR " + dbText(thr)
+               + "   GR " + dbText(-grDb)
+               + "   " + mode);
         g.drawText(foot, footer, juce::Justification::centredLeft, false);
     }
 

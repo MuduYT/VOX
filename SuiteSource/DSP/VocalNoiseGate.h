@@ -43,6 +43,7 @@ public:
         meterAttenDb.store(0.0f, std::memory_order_relaxed);
         meterInputDb.store(-96.0f, std::memory_order_relaxed);
         meterOpen.store(true, std::memory_order_relaxed);
+        meterHolding.store(false, std::memory_order_relaxed);
     }
 
     void process(float* const* channels, int numChannels, int numSamples, const Params& p) noexcept
@@ -55,6 +56,7 @@ public:
             meterAttenDb.store(0.0f, std::memory_order_relaxed);
             meterInputDb.store(-96.0f, std::memory_order_relaxed);
             meterOpen.store(true, std::memory_order_relaxed);
+            meterHolding.store(false, std::memory_order_relaxed);
             return;
         }
 
@@ -122,9 +124,11 @@ public:
                 channels[ch][i] *= gateGainLin;
         }
 
+        const float lastEnvDb = voxdsp::linToDbF(detEnv);
         meterAttenDb.store(maxAttenDb, std::memory_order_relaxed);
-        meterInputDb.store(voxdsp::linToDbF(detEnv), std::memory_order_relaxed);
+        meterInputDb.store(lastEnvDb, std::memory_order_relaxed);
         meterOpen.store(isOpen, std::memory_order_relaxed);
+        meterHolding.store(isOpen && lastEnvDb < closeThreshDb && holdSamplesRemaining > 0, std::memory_order_relaxed);
     }
 
     float getAttenuationDb() const noexcept
@@ -142,6 +146,11 @@ public:
         return meterOpen.load(std::memory_order_relaxed);
     }
 
+    bool isGateHolding() const noexcept
+    {
+        return meterHolding.load(std::memory_order_relaxed);
+    }
+
 private:
     double sampleRate = 48000.0;
     float detAttCoeff = 0.99f;
@@ -156,6 +165,7 @@ private:
     std::atomic<float> meterAttenDb { 0.0f };
     std::atomic<float> meterInputDb { -96.0f };
     std::atomic<bool> meterOpen { true };
+    std::atomic<bool> meterHolding { false };
 };
 
 } // namespace apexdsp

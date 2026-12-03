@@ -137,10 +137,22 @@ public:
             stylePresetBox.setSelectedId(targetId, juce::dontSendNotification);
 
         pullSpectrum();
+        static const char* kShortBandNames[4] = { "1. LOW", "2. L-MID", "3. PRES", "4. AIR" };
         for (int b = 0; b < 4; ++b)
+        {
             bandSelBtns[static_cast<size_t>(b)].setToggleState(b == selectedBand, juce::dontSendNotification);
+            const float gDb = proc.getMbBandGainDb(b);
+            const int tenth = juce::roundToInt(gDb * 10.0f);
+            if (lastBandGainTenths[static_cast<size_t>(b)] != tenth)
+            {
+                lastBandGainTenths[static_cast<size_t>(b)] = tenth;
+                const juce::String sign = (tenth > 0) ? "+" : "";
+                bandSelBtns[static_cast<size_t>(b)].setButtonText(
+                    juce::String(kShortBandNames[b]) + " " + sign + juce::String(tenth * 0.1f, 1) + "dB");
+            }
+        }
 
-        repaint(graphArea.expanded(4.0f).toNearestInt());
+        repaint(getLocalBounds().withBottom(static_cast<int>(graphArea.getBottom()) + 6));
     }
 
     void selectBand(int b)
@@ -235,11 +247,35 @@ public:
     void paint(juce::Graphics& g) override
     {
         const bool ottOn = proc.getAPVTS().getRawParameterValue("mb_ott")->load() > 0.5f;
+        const int effDepth = juce::roundToInt(proc.buildCurrentMultibandParams(
+            [&]() {
+                const float v = proc.getAPVTS().getRawParameterValue("mac_comp")->load();
+                return (v <= 50.f) ? (v / 50.f) : (1.f + ((v - 50.f) / 50.f) * 0.80f);
+            }()).depth * 100.0f);
 
         g.setColour(ottOn ? juce::Colour(0xff42d4f5) : juce::Colour(0xfff5c964));
-        g.setFont(juce::FontOptions(13.5f, juce::Font::bold));
-        g.drawText(ottOn ? "APEX-MB 4  //  VOCAL OTT ENGINE ACTIVE" : "APEX-MB 4  //  DYNAMIC MULTIBAND",
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText(ottOn ? ("APEX-MB 4 // OTT ON (" + juce::String(effDepth) + "%)")
+                         : ("APEX-MB 4 // MULTIBAND (" + juce::String(effDepth) + "%)"),
                    18, 10, 275, 26, juce::Justification::centredLeft, false);
+
+        // Live 4-Band Gain Summary Pill in top-right toolbar
+        {
+            juce::String sumTxt = "LIVE dB: ";
+            for (int b = 0; b < 4; ++b)
+            {
+                const float gDb = proc.getMbBandGainDb(b);
+                sumTxt += "B" + juce::String(b + 1) + (gDb >= 0.05f ? " +" : " ") + juce::String(gDb, 1) + (b < 3 ? " | " : "");
+            }
+            juce::Rectangle<float> pill(1058.f, 10.f, 326.f, 24.f);
+            g.setColour(juce::Colour(0xff0d131c));
+            g.fillRoundedRectangle(pill, 4.0f);
+            g.setColour(ottOn ? juce::Colour(0x6642d4f5) : juce::Colour(0x44f5c964));
+            g.drawRoundedRectangle(pill, 4.0f, 1.0f);
+            g.setColour(juce::Colour(0xffd6e0ee));
+            g.setFont(juce::FontOptions(8.8f, juce::Font::bold));
+            g.drawText(sumTxt, pill.toNearestInt(), juce::Justification::centred, false);
+        }
 
         // Divider & Master section label in bottom right
         const float masterX = 898.0f;
@@ -610,6 +646,7 @@ private:
     juce::ToggleButton autoMkBtn { "AUTO MAKE-UP" };
 
     std::array<juce::ToggleButton, 4> bandSelBtns;
+    std::array<int, 4> lastBandGainTenths { 9999, 9999, 9999, 9999 };
     juce::ToggleButton bandEnBtn   { "BAND ENABLED" };
     juce::ToggleButton bandSoloBtn { "SOLO BAND" };
 

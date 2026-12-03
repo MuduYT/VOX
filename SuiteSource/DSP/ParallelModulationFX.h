@@ -47,6 +47,7 @@ public:
         dblLp.makeLowPass(sampleRate, 8200.0, 0.707);
         chrHp.makeHighPass(sampleRate, 150.0, 0.707);
         paramSmooth = static_cast<float>(std::exp(-1.0 / (0.025 * sampleRate)));
+        sendSmooth  = static_cast<float>(std::exp(-1.0 / (0.008 * sampleRate)));
 
         reset();
     }
@@ -64,6 +65,9 @@ public:
         dimPhase = 0.0;
         smoothedDblMs = 14.0f;
         smoothedWarmth = -1.0f;
+        smoothedDblOut = 0.0f; smoothedDblIn = 0.0f;
+        smoothedChrOut = 0.0f; smoothedChrIn = 0.0f;
+        dblDrainRem = 0; chrDrainRem = 0;
         firstBlock = true;
         dblHp.reset(); dblLp.reset();
         chrHp.reset(); chrLp.reset();
@@ -76,17 +80,25 @@ public:
         if (numSamples <= 0 || maxDelaySamples < 32)
             return;
 
-        const float effDblSend = p.dblBypass ? 0.0f : std::clamp(p.dblSend * macroWidthMul, 0.0f, 1.0f);
-        const float effChrSend = p.chrBypass ? 0.0f : std::clamp(p.chrSend * macroWidthMul, 0.0f, 1.0f);
-
-        if (effDblSend <= 0.001f && effChrSend <= 0.001f)
-            return;
+        const float clampMacro = std::clamp(macroWidthMul, 0.0f, 2.0f);
+        const float targetDblOut = std::clamp(p.dblSend * clampMacro, 0.0f, 1.0f);
+        const float targetChrOut = std::clamp(p.chrSend * clampMacro, 0.0f, 1.0f);
+        const float targetDblIn  = (!p.dblBypass && targetDblOut > 0.0005f) ? 1.0f : 0.0f;
+        const float targetChrIn  = (!p.chrBypass && targetChrOut > 0.0005f) ? 1.0f : 0.0f;
 
         if (firstBlock)
         {
-            smoothedDblMs = p.dblDelayMs;
+            smoothedDblMs  = p.dblDelayMs;
+            smoothedDblOut = targetDblOut; smoothedDblIn = targetDblIn;
+            smoothedChrOut = targetChrOut; smoothedChrIn = targetChrIn;
             firstBlock = false;
         }
+
+        if (targetDblIn > 0.0f) dblDrainRem = maxDelaySamples + 64;
+        if (targetChrIn > 0.0f) chrDrainRem = maxDelaySamples + 64;
+
+        if (dblDrainRem <= 0 && chrDrainRem <= 0 && smoothedDblOut <= 1.0e-5f && smoothedChrOut <= 1.0e-5f)
+            return;
 
         const float targetWarmth = std::clamp(p.chrWarmth, 0.0f, 1.0f);
         if (std::abs(targetWarmth - smoothedWarmth) > 0.004f)
@@ -113,14 +125,20 @@ public:
             const float inR = (dryR != nullptr) ? dryR[i] : inL;
             const float mono = 0.5f * (inL + inR);
 
+            smoothedDblOut = sendSmooth * smoothedDblOut + (1.0f - sendSmooth) * targetDblOut;
+            smoothedDblIn  = sendSmooth * smoothedDblIn  + (1.0f - sendSmooth) * targetDblIn;
+            smoothedChrOut = sendSmooth * smoothedChrOut + (1.0f - sendSmooth) * targetChrOut;
+            smoothedChrIn  = sendSmooth * smoothedChrIn  + (1.0f - sendSmooth) * targetChrIn;
+
             // ---------------- 1. STUDIO MICRO-DOUBLER ----------------
-            if (effDblSend > 0.001f)
+            if (dblDrainRem > 0 || smoothedDblIn > 1.0e-5f)
             {
-                smoothedDblMs = paramSmooth * smoothedDblMs + (1.0f - paramSmooth) * p.dblDelayMs;
+                if (targetDblIn <= 0.0f && dblDrainRem > 0) --dblDrainRem;
+                smoothedDblMs = paramSmooth * smoothedDblMs + (1.0f - paramSmooth) * std::clamp(p.dblDelayMs, 5.0f, 35.0f);
                 const float baseDblSampL = static_cast<float>(smoothedDblMs * 0.001f * sampleRate);
                 const float baseDblSampR = static_cast<float>((smoothedDblMs * 1.32f + 3.2f) * 0.001f * sampleRate);
 
-                float fIn = dblHp.processSample(0, mono);
+                float fIn = dblHp.processSample(0, mono * smoothedDblIn);
                 fIn = dblLp.processSample(0, fIn);
                 dblBufL[static_cast<size_t>(writePos)] = fIn;
                 dblBufR[static_cast<size_t>(writePos)] = fIn;
@@ -134,17 +152,26 @@ public:
                 const float dL = readHermite(dblBufL, writePos, baseDblSampL + modL * dblModDepth);
                 const float dR = readHermite(dblBufR, writePos, baseDblSampR + modR * dblModDepth);
 
-                const float mid  = 0.5f * (dL + dR);
-                const float side = 0.5f * (dL - dR) * p.dblWidth;
-                wetAccumL[i] += (mid + side) * effDblSend * 0.85f;
-                wetAccumR[i] += (mid - side) * effDblSend * 0.85f;
+                if (smoothedDblOut > 1.0e-6f)
+                {
+                    const float mid  = 0.5f * (dL + dR);
+                    const float side = 0.5f * (dL - dR) * std::clamp(p.dblWidth, 0.0f, 1.0f);
+                    wetAccumL[i] += (mid + side) * smoothedDblOut * 0.85f;
+                    wetAccumR[i] += (mid - side) * smoothedDblOut * 0.85f;
+                }
+            }
+            else
+            {
+                dblBufL[static_cast<size_t>(writePos)] = 0.0f;
+                dblBufR[static_cast<size_t>(writePos)] = 0.0f;
             }
 
             // ---------------- 2. 4-MODE VINTAGE CHORUS ----------------
-            if (effChrSend > 0.001f)
+            if (chrDrainRem > 0 || smoothedChrIn > 1.0e-5f)
             {
-                float cL = chrHp.processSample(0, inL);
-                float cR = chrHp.processSample(1, inR);
+                if (targetChrIn <= 0.0f && chrDrainRem > 0) --chrDrainRem;
+                float cL = chrHp.processSample(0, inL * smoothedChrIn);
+                float cR = chrHp.processSample(1, inR * smoothedChrIn);
                 if (p.chrMode == 2)
                 {
                     cL = std::tanh(cL * 1.35f) * 0.82f;
@@ -202,10 +229,18 @@ public:
                 outL = chrLp.processSample(0, outL);
                 outR = chrLp.processSample(1, outR);
 
-                const float mid  = 0.5f * (outL + outR);
-                const float side = 0.5f * (outL - outR) * p.chrWidth;
-                wetAccumL[i] += (mid + side) * effChrSend * 0.90f;
-                wetAccumR[i] += (mid - side) * effChrSend * 0.90f;
+                if (smoothedChrOut > 1.0e-6f)
+                {
+                    const float mid  = 0.5f * (outL + outR);
+                    const float side = 0.5f * (outL - outR) * std::clamp(p.chrWidth, 0.0f, 1.0f);
+                    wetAccumL[i] += (mid + side) * smoothedChrOut * 0.90f;
+                    wetAccumR[i] += (mid - side) * smoothedChrOut * 0.90f;
+                }
+            }
+            else
+            {
+                chrBufL[static_cast<size_t>(writePos)] = 0.0f;
+                chrBufR[static_cast<size_t>(writePos)] = 0.0f;
             }
 
             writePos = (writePos + 1) % maxDelaySamples;
@@ -246,9 +281,12 @@ private:
     int writePos = 0;
     double dblPhaseA = 0.0, dblPhaseB = 0.37;
     double chrPhase = 0.0, dimPhase = 0.0;
-    float paramSmooth = 0.999f;
+    float paramSmooth = 0.999f, sendSmooth = 0.995f;
     float smoothedDblMs = 14.0f;
     float smoothedWarmth = -1.0f;
+    float smoothedDblOut = 0.0f, smoothedDblIn = 0.0f;
+    float smoothedChrOut = 0.0f, smoothedChrIn = 0.0f;
+    int dblDrainRem = 0, chrDrainRem = 0;
     bool firstBlock = true;
 
     std::vector<float> dblBufL, dblBufR;

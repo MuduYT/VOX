@@ -82,9 +82,23 @@ void VoxCraftPitchProProcessor::releaseResources()
 
 void VoxCraftPitchProProcessor::processBlockBypassed(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
+    juce::ScopedNoDenormals noDenormals;
     const int numSamples = buffer.getNumSamples();
-    if (getTotalNumInputChannels() == 1 && getTotalNumOutputChannels() >= 2 && numSamples > 0)
+    if (numSamples <= 0) return;
+
+    const int totalIn  = getTotalNumInputChannels();
+    const int totalOut = getTotalNumOutputChannels();
+    for (int ch = totalIn; ch < totalOut; ++ch)
+        buffer.clear(ch, 0, numSamples);
+    if (totalIn == 1 && totalOut >= 2)
         buffer.copyFrom(1, 0, buffer, 0, 0, numSamples);
+
+    // Keep ring buffer primed & latency-compensated even when DAW host bypasses the slot!
+    auto params = cp.readParams();
+    params.bypass = true;
+    float* left  = buffer.getWritePointer(0);
+    float* right = (totalOut >= 2) ? buffer.getWritePointer(1) : nullptr;
+    engine.process(left, right, numSamples, params);
 
     meterInDb.store(-60.0f, std::memory_order_relaxed);
     meterOutDb.store(-60.0f, std::memory_order_relaxed);

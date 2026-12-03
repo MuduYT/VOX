@@ -1,10 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxCraftPlugins VERSION 3.0.0 LANGUAGES C CXX)
+project(VoxCraftPlugins VERSION 3.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+enable_testing()
 
 add_subdirectory(external/JUCE)
 
@@ -16,7 +18,7 @@ juce_add_plugin(Vox76660MasterStrip
     BUNDLE_ID "com.voxcraft.vox76660"
     COMPANY_WEBSITE "https://voxcraft.audio"
     IS_SYNTH FALSE
-    NEEDS_MIDI_INPUT TRUE
+    NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
@@ -45,6 +47,23 @@ target_link_libraries(Vox76660MasterStrip
     PUBLIC  juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags
 )
 
+# Automated Vox76-660 Master Strip DSP & GUI Verification Suite
+add_executable(Vox76660Tests
+    Tests/DSPTests.cpp
+)
+
+target_include_directories(Vox76660Tests PRIVATE Source)
+
+target_link_libraries(Vox76660Tests
+    PRIVATE
+        Vox76660MasterStrip
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_recommended_config_flags
+)
+
+add_test(NAME Vox76660Tests COMMAND Vox76660Tests)
+
 # ============================================================================
 # PLUGIN 2: Flagship All-in-One "VoxCraft Apex Vocal Suite"
 # ============================================================================
@@ -72,6 +91,9 @@ target_sources(VoxCraftApexSuite PRIVATE
     SuiteSource/GUI/ProEQ4Component.h
     SuiteSource/GUI/MultibandCompComponent.h
     SuiteSource/GUI/DeEsserScopeComponent.h
+    SuiteSource/GUI/StageTelemetryScopes.h
+    SuiteSource/GUI/SimpleVocalViewComponent.h
+    SuiteSource/GUI/PresetBrowserComponent.h
     SuiteSource/GUI/ModulePresetMenuButton.h
     SuiteSource/DSP/VocalNoiseGate.h
     SuiteSource/DSP/SpectrumAnalyzerFIFO.h
@@ -114,6 +136,8 @@ target_link_libraries(ApexSuiteTests
         juce::juce_dsp
         juce::juce_recommended_config_flags
 )
+
+add_test(NAME ApexSuiteTests COMMAND ApexSuiteTests)
 
 # ============================================================================
 # PLUGIN 3: Dedicated Real-Time Vocal Tuner "VoxCraft Pitch Pro"
@@ -169,3 +193,5 @@ target_link_libraries(PitchProTests
         juce::juce_dsp
         juce::juce_recommended_config_flags
 )
+
+add_test(NAME PitchProTests COMMAND PitchProTests)

@@ -243,17 +243,18 @@ void ApexVocalSuiteEditor::SuiteCanvas::paint(juce::Graphics& g)
     g.drawRoundedRectangle(topBar, 6.0f, 1.1f);
 
     g.setColour(juce::Colour(0xfff5c964));
-    g.setFont(juce::FontOptions(18.5f, juce::Font::bold));
-    g.drawText("VOX APEX SUITE", 22, 12, 194, 22, juce::Justification::centredLeft, false);
+    g.setFont(juce::FontOptions(17.5f, juce::Font::bold));
+    g.drawText("VOX APEX SUITE", 20, 12, 152, 22, juce::Justification::centredLeft, false);
 
     g.setColour(juce::Colour(0xff9fa9ba));
-    g.setFont(juce::FontOptions(8.6f, juce::Font::bold));
-    g.drawText("PITCH PRO  //  17 COMPS  //  MULTIBAND + OTT", 22, 35, 200, 14, juce::Justification::centredLeft, false);
+    g.setFont(juce::FontOptions(8.2f, juce::Font::bold));
+    g.drawText("VOCAL LEAD SUITE", 20, 35, 152, 14, juce::Justification::centredLeft, false);
 
     g.setColour(juce::Colour(0xffb5becb));
-    g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
-    g.drawText("PRESET BROWSER & USER BANK", 220, 11, 210, 13, juce::Justification::centredLeft, false);
-    g.drawText("A/B COMPARE", 558, 11, 90, 13, juce::Justification::centredLeft, false);
+    g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+    g.drawText("MODE", 178, 10, 110, 12, juce::Justification::centredLeft, false);
+    g.drawText("PRESET & USER BANK", 298, 10, 210, 12, juce::Justification::centredLeft, false);
+    g.drawText("A/B", 594, 10, 80, 12, juce::Justification::centredLeft, false);
 
     // ==================== PERMANENT SUPER MACRO CONSOLE ====================
     const juce::Rectangle<float> macroBar(12.0f, 756.0f, 1416.0f, 114.0f);
@@ -265,21 +266,70 @@ void ApexVocalSuiteEditor::SuiteCanvas::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(0xfff5c964));
     g.setFont(juce::FontOptions(14.5f, juce::Font::bold));
-    g.drawText("VOXCRAFT", 28, 774, 175, 20, juce::Justification::centredLeft, false);
-    g.drawText("SUPER MACROS", 28, 793, 175, 20, juce::Justification::centredLeft, false);
+    g.drawText("VOXCRAFT", 28, 770, 175, 20, juce::Justification::centredLeft, false);
+    g.drawText("SUPER MACROS", 28, 789, 175, 20, juce::Justification::centredLeft, false);
 
     g.setColour(juce::Colour(0xff9aa4b4));
-    g.setFont(juce::FontOptions(9.5f, juce::Font::plain));
-    g.drawText("50% = Hardware Neutral", 28, 814, 175, 14, juce::Justification::centredLeft, false);
+    g.setFont(juce::FontOptions(9.2f, juce::Font::plain));
+    g.drawText("50% = Hardware Neutral", 28, 810, 175, 14, juce::Justification::centredLeft, false);
+
+    // Visible Macro Target Mapping & Live Effective Multiplier Badges under each Super-Macro knob
+    {
+        auto& a = owner.proc.getAPVTS();
+        static const char* kMacIds[6]     = { "mac_cleanup", "mac_warmth", "mac_comp", "mac_air", "mac_width", "mac_space" };
+        static const char* kMacTargets[6] = { "Gate/DynEQ/DS", "Preamp/TubeLo", "FET/Opto/MB", "EQP-Hi/Air-A", "Doubler/Chr", "Dly/Rev/Hall" };
+        static constexpr juce::uint32 kMacCols[6] = { 0xff48c9b0, 0xfff39c38, 0xfff5cb42, 0xff7dc4ff, 0xffc07cff, 0xffff6b6b };
+
+        for (int m = 0; m < 6; ++m)
+        {
+            const float v = a.getRawParameterValue(kMacIds[m])->load();
+            const float topScale = (m >= 4) ? 0.90f : 0.80f;
+            const float mult = (v <= 50.0f) ? (v / 50.0f) : (1.0f + ((v - 50.0f) / 50.0f) * topScale);
+            const juce::String txt = juce::String(kMacTargets[m]) + "  " + juce::String(mult, 2) + "x";
+            const int bx = 226 + m * 196;
+            g.setColour(juce::Colour(kMacCols[m]).withAlpha(std::abs(v - 50.f) > 0.5f ? 0.95f : 0.68f));
+            g.setFont(juce::FontOptions(8.4f, juce::Font::bold));
+            g.drawText(txt, bx, 853, 176, 13, juce::Justification::centred, false);
+        }
+    }
 }
 
 // ============================================================================
-// Editor Construction & 7-Tab Chameleon Hardware Layout
+// Editor Construction & Easy/Expert 7-Tab Chameleon Hardware Layout
 // ============================================================================
 ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     : AudioProcessorEditor(&p), proc(p), canvas(*this),
+      simpleView(p, [this](int tab) { selectTab(tab); }),
+      presetBrowser(p,
+                    [this](int presetIndex)
+                    {
+                        proc.setCurrentProgram(presetIndex);
+                        presetBrowser.setVisible(false);
+                    },
+                    [this](const juce::File& file)
+                    {
+                        proc.loadUserPresetFromFile(file);
+                        presetBrowser.setVisible(false);
+                    },
+                    [this]
+                    {
+                        presetBrowser.setVisible(false);
+                        savePresetDialog();
+                    },
+                    [this]
+                    {
+                        presetBrowser.setVisible(false);
+                        loadPresetDialog();
+                    },
+                    [this] { presetBrowser.setVisible(false); }),
       pitchProComp(p.getAPVTS(), p.getPitchEngine()),
-      proEqComp(p), multibandComp(p),
+      gateScope(p), proEqComp(p),
+      preScope(p),
+      ds1Scope(p.getAPVTS(), "ds1", "PRE DE-ESS SCOPE",
+               { [&p]() { return p.getDeEsser1SibilanceDb(); },
+                 [&p]() { return p.getDeEsser1BodyDb(); },
+                 [&p]() { return p.getDeEsser1GrDb(); } }),
+      multibandComp(p),
       ds2Scope(p.getAPVTS(), "ds2", "FINAL DE-ESSER DETECTOR SCOPE",
                { [&p]() { return p.getDeEsser2SibilanceDb(); },
                  [&p]() { return p.getDeEsser2BodyDb(); },
@@ -300,18 +350,7 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
         att = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, id, btn);
     };
 
-    // ==================== HEADER BAR, PRESETS & A/B COMPARE ====================
-    for (int i = 0; i < proc.getNumPrograms(); ++i)
-        presetBox.addItem(proc.getProgramName(i), i + 1);
-    presetBox.setSelectedId(proc.getCurrentProgram() + 1, juce::dontSendNotification);
-    presetBox.onChange = [this]()
-    {
-        const int idx = presetBox.getSelectedId() - 1;
-        if (idx >= 0 && idx < proc.getNumPrograms())
-            proc.setCurrentProgram(idx);
-    };
-    canvas.addAndMakeVisible(presetBox);
-
+    // ==================== HEADER BAR, PRESET SUITE & A/B COMPARE ====================
     auto styleTopBtn = [&](juce::TextButton& b, const juce::String& tip)
     {
         b.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff1c212b));
@@ -321,6 +360,7 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     };
     styleTopBtn(presetPrevBtn, "Previous Factory Preset");
     styleTopBtn(presetNextBtn, "Next Factory Preset");
+    styleTopBtn(presetBrowseBtn, "Open the searchable APEX Preset Suite");
     styleTopBtn(savePresetBtn, "Save Custom .voxpreset File");
     styleTopBtn(loadPresetBtn, "Load Custom .voxpreset File");
     styleTopBtn(abCopyBtn,     "Copy Active State (A/B) to Other Slot");
@@ -335,6 +375,7 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
         const int n = proc.getNumPrograms();
         proc.setCurrentProgram((proc.getCurrentProgram() + 1) % n);
     };
+    presetBrowseBtn.onClick = [this] { openPresetBrowser(); };
     savePresetBtn.onClick = [this]() { savePresetDialog(); };
     loadPresetBtn.onClick = [this]() { loadPresetDialog(); };
 
@@ -371,25 +412,44 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     osChoice.init(canvas, apvts, "oversampling", "QUALITY / OS");
     initByp(canvas, globalBypBtn, globalBypAtt, "global_bypass");
 
-    presetPrevBtn.setBounds(220, 26, 22, 26);
-    presetBox.setBounds(244, 26, 182, 26);
-    presetNextBtn.setBounds(428, 26, 22, 26);
-    savePresetBtn.setBounds(454, 26, 48, 26);
-    loadPresetBtn.setBounds(504, 26, 48, 26);
+    modeEasyBtn.getProperties().set("btnType", "link");
+    modeExpertBtn.getProperties().set("btnType", "solo");
+    modeEasyBtn.setClickingTogglesState(false);
+    modeExpertBtn.setClickingTogglesState(false);
+    modeEasyBtn.setTooltip("Easy Mode: Streamlined 1-screen Lead Vocal setup (Preset, Auto-Analyze, Key/Pitch & Macros)");
+    modeExpertBtn.setTooltip("Expert Mode: Full 7-Tab Hardware Rack (Pitch Graph, Dyn-EQ 6, 17 Comps, Multiband/OTT & FX)");
+    modeEasyBtn.onClick   = [this]() { setSimpleMode(true); };
+    modeExpertBtn.onClick = [this]() { setSimpleMode(false); };
+    canvas.addAndMakeVisible(modeEasyBtn);
+    canvas.addAndMakeVisible(modeExpertBtn);
 
-    abBtnA.setBounds(558, 26, 26, 26);
-    abBtnB.setBounds(586, 26, 26, 26);
-    abCopyBtn.setBounds(614, 26, 34, 26);
+    modeEasyBtn.setBounds(176, 24, 54, 28);
+    modeExpertBtn.setBounds(232, 24, 60, 28);
 
-    autoAnalyzeBtn.setBounds(654, 22, 102, 30);
-    inMeter.setBounds(762, 25, 68, 23);
-    inGainKnob.setBounds({ 832, 10, 80, 50 });
-    ioLinkBtn.setBounds(914, 23, 66, 26);
-    osChoice.setBounds({ 984, 14, 112, 40 });
-    outGainKnob.setBounds({ 1100, 10, 80, 50 });
-    globalMixKnob.setBounds({ 1182, 10, 82, 50 });
-    outMeter.setBounds(1268, 25, 66, 23);
-    globalBypBtn.setBounds(1338, 21, 80, 30);
+    presetPrevBtn.setBounds(298, 25, 20, 26);
+    presetBrowseBtn.setBounds(320, 25, 154, 26);
+    presetNextBtn.setBounds(476, 25, 20, 26);
+    savePresetBtn.setBounds(500, 25, 42, 26);
+    loadPresetBtn.setBounds(544, 25, 44, 26);
+
+    abBtnA.setBounds(594, 25, 24, 26);
+    abBtnB.setBounds(620, 25, 24, 26);
+    abCopyBtn.setBounds(646, 25, 32, 26);
+
+    autoAnalyzeBtn.setBounds(684, 21, 96, 30);
+    inMeter.setBounds(784, 25, 58, 23);
+    inGainKnob.setBounds({ 844, 10, 78, 50 });
+    ioLinkBtn.setBounds(924, 23, 62, 26);
+    osChoice.setBounds({ 990, 14, 108, 40 });
+    outGainKnob.setBounds({ 1102, 10, 78, 50 });
+    globalMixKnob.setBounds({ 1182, 10, 80, 50 });
+    outMeter.setBounds(1266, 25, 62, 23);
+    globalBypBtn.setBounds(1334, 21, 84, 30);
+
+    canvas.addAndMakeVisible(simpleView);
+    simpleView.setBounds(0, 72, kBaseWidth, 678);
+    canvas.addChildComponent(presetBrowser);
+    presetBrowser.setBounds(0, 0, kBaseWidth, kBaseHeight);
 
     // ==================== 7 SIGNAL-CHAIN NAVIGATION TABS ====================
     static const char* kTabTitles[kNumTabs] = {
@@ -433,7 +493,7 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
                                                 voxgui::KnobStyle::PultecVintage, kMacCols[m]);
         macroKnobs[static_cast<size_t>(m)].slider.setTooltip(kMacHelp[m]);
         macroKnobs[static_cast<size_t>(m)].label.setTooltip(kMacHelp[m]);
-        macroKnobs[static_cast<size_t>(m)].setBounds({ 226 + m * 196, 764, 176, 98 });
+        macroKnobs[static_cast<size_t>(m)].setBounds({ 226 + m * 196, 759, 176, 92 });
     }
 
     resetMacrosBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff282e3b));
@@ -499,13 +559,15 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     gateAttKnob.init(p0,    apvts, "gate_att",    "ATTACK (ms)", voxgui::KnobStyle::SilverFluted, "ff42c690");
     gateHoldKnob.init(p0,   apvts, "gate_hold",   "HOLD (ms)", voxgui::KnobStyle::SilverFluted, "ff42c690");
     gateRelKnob.init(p0,    apvts, "gate_rel",    "RELEASE (ms)", voxgui::KnobStyle::SilverFluted, "ff42c690");
+    p0.addAndMakeVisible(gateScope);
     p0.addAndMakeVisible(gateMeter);
 
-    gateThreshKnob.setBounds({ 34, 62, 124, 130 });
-    gateRangeKnob.setBounds({ 170, 62, 124, 130 });
-    gateAttKnob.setBounds({ 34, 226, 124, 130 });
-    gateHoldKnob.setBounds({ 170, 226, 124, 130 });
-    gateRelKnob.setBounds({ 102, 386, 124, 130 });
+    gateThreshKnob.setBounds({ 34, 48, 124, 118 });
+    gateRangeKnob.setBounds({ 170, 48, 124, 118 });
+    gateAttKnob.setBounds({ 34, 174, 124, 118 });
+    gateHoldKnob.setBounds({ 170, 174, 124, 118 });
+    gateRelKnob.setBounds({ 102, 300, 124, 118 });
+    gateScope.setBounds(28, 426, 272, 126);
     gateMeter.setBounds(34, 560, 260, 28);
 
     p0.addAndMakeVisible(proEqComp);
@@ -577,25 +639,29 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
     preDriveKnob.init(p1, apvts, "pre_drive", "HARMONIC DRIVE", voxgui::KnobStyle::BakeliteBlack, "fff39c38");
     preToneKnob.init(p1,  apvts, "pre_tone",  "TONE / SILK",    voxgui::KnobStyle::BakeliteBlack, "fff39c38");
     preTrimKnob.init(p1,  apvts, "pre_trim",  "OUTPUT TRIM",    voxgui::KnobStyle::BakeliteBlack, "fff39c38");
+    p1.addAndMakeVisible(preScope);
     p1.addAndMakeVisible(preSatMeter);
-    preModelChoice.setBounds({ 24, 56, 204, 42 });
-    preDriveKnob.setBounds({ 52, 122, 148, 145 });
-    preToneKnob.setBounds({ 22, 304, 100, 118 });
-    preTrimKnob.setBounds({ 130, 304, 100, 118 });
-    preSatMeter.setBounds(24, 560, 204, 28);
+    preModelChoice.setBounds({ 24, 48, 204, 40 });
+    preDriveKnob.setBounds({ 52, 96, 148, 132 });
+    preToneKnob.setBounds({ 22, 236, 100, 112 });
+    preTrimKnob.setBounds({ 130, 236, 100, 112 });
+    preScope.setBounds(24, 358, 204, 192);
+    preSatMeter.setBounds(24, 558, 204, 28);
 
     ds1ListenBtn.getProperties().set("btnType", "solo");
     p1.addAndMakeVisible(ds1ListenBtn);
     ds1ListenAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, "ds1_listen", ds1ListenBtn);
-    ds1FreqKnob.init(p1,   apvts, "ds1_freq",   "SIB FREQ (Hz)", voxgui::KnobStyle::SilverFluted, "ffeab338");
-    ds1ThreshKnob.init(p1, apvts, "ds1_thresh", "THRESHOLD",     voxgui::KnobStyle::SilverFluted, "ffeab338");
-    ds1RangeKnob.init(p1,  apvts, "ds1_range",  "MAX AMOUNT",    voxgui::KnobStyle::SilverFluted, "ffeab338");
+    ds1FreqKnob.init(p1,   apvts, "ds1_freq",   "SIB FREQ",   voxgui::KnobStyle::SilverFluted, "ffeab338");
+    ds1ThreshKnob.init(p1, apvts, "ds1_thresh", "THRESHOLD",  voxgui::KnobStyle::SilverFluted, "ffeab338");
+    ds1RangeKnob.init(p1,  apvts, "ds1_range",  "MAX AMOUNT", voxgui::KnobStyle::SilverFluted, "ffeab338");
+    p1.addAndMakeVisible(ds1Scope);
     p1.addAndMakeVisible(ds1Meter);
-    ds1ListenBtn.setBounds(262, 62, 162, 30);
-    ds1FreqKnob.setBounds({ 279, 122, 128, 138 });
-    ds1ThreshKnob.setBounds({ 279, 284, 128, 124 });
-    ds1RangeKnob.setBounds({ 279, 422, 128, 124 });
-    ds1Meter.setBounds(262, 560, 162, 28);
+    ds1ListenBtn.setBounds(260, 46, 166, 26);
+    ds1FreqKnob.setBounds({ 252, 78, 90, 106 });
+    ds1ThreshKnob.setBounds({ 344, 78, 90, 106 });
+    ds1RangeKnob.setBounds({ 298, 190, 90, 106 });
+    ds1Scope.setBounds(258, 304, 170, 244);
+    ds1Meter.setBounds(260, 556, 166, 28);
 
     // --- SLOT A CONTROLS ---
     p1.addAndMakeVisible(fetVuMeter);
@@ -1063,6 +1129,7 @@ ApexVocalSuiteEditor::ApexVocalSuiteEditor(ApexVocalSuiteProcessor& p)
 
     updateCompressorChameleonUI(true);
     selectTab(0);
+    setSimpleMode(proc.isSimpleMode());
 
     setResizable(true, true);
     getConstrainer()->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
@@ -1421,15 +1488,34 @@ bool ApexVocalSuiteEditor::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
-void ApexVocalSuiteEditor::selectTab(int tabIndex)
+void ApexVocalSuiteEditor::openPresetBrowser(int programIndex)
 {
-    activeTab = std::clamp(tabIndex, 0, kNumTabs - 1);
+    presetBrowser.openForProgram(programIndex >= 0 ? programIndex : proc.getCurrentProgram());
+    presetBrowser.setVisible(true);
+    presetBrowser.toFront(true);
+}
+
+void ApexVocalSuiteEditor::setSimpleMode(bool useSimpleMode)
+{
+    proc.setSimpleMode(useSimpleMode);
+    modeEasyBtn.setToggleState(useSimpleMode, juce::dontSendNotification);
+    modeExpertBtn.setToggleState(!useSimpleMode, juce::dontSendNotification);
+
+    simpleView.setVisible(useSimpleMode);
     for (int t = 0; t < kNumTabs; ++t)
     {
-        navTabBtns[static_cast<size_t>(t)].setToggleState(t == activeTab, juce::dontSendNotification);
-        pages[static_cast<size_t>(t)].setVisible(t == activeTab);
+        navTabBtns[static_cast<size_t>(t)].setVisible(!useSimpleMode);
+        navTabBtns[static_cast<size_t>(t)].setToggleState(!useSimpleMode && t == activeTab, juce::dontSendNotification);
+        pages[static_cast<size_t>(t)].setVisible(!useSimpleMode && t == activeTab);
     }
     repaint();
+}
+
+void ApexVocalSuiteEditor::selectTab(int tabIndex)
+{
+    presetBrowser.setVisible(false);
+    activeTab = std::clamp(tabIndex, 0, kNumTabs - 1);
+    setSimpleMode(false);
 }
 
 void ApexVocalSuiteEditor::paint(juce::Graphics& g)
@@ -1466,23 +1552,44 @@ void ApexVocalSuiteEditor::timerCallback()
     inMeter.setValue(proc.getInputLevelDb());
     outMeter.setValue(proc.getOutputLevelDb());
 
-    if (proc.getCustomPresetName().isNotEmpty())
+    const juce::String activePresetName = proc.getCustomPresetName().isNotEmpty()
+                                        ? "USER: " + proc.getCustomPresetName()
+                                        : proc.getProgramName(proc.getCurrentProgram());
+    const juce::String concisePresetName = activePresetName.length() > 19
+                                         ? activePresetName.substring(0, 17) + juce::String::charToString(0x2026)
+                                         : activePresetName;
+    if (lastPresetDisplayText != activePresetName)
     {
-        const juce::String customLbl = "User: " + proc.getCustomPresetName();
-        if (lastPresetDisplayText != customLbl)
-        {
-            lastPresetDisplayText = customLbl;
-            presetBox.setText(customLbl, juce::dontSendNotification);
-        }
-    }
-    else
-    {
-        lastPresetDisplayText.clear();
-        if (presetBox.getSelectedId() != proc.getCurrentProgram() + 1)
-            presetBox.setSelectedId(proc.getCurrentProgram() + 1, juce::dontSendNotification);
+        lastPresetDisplayText = activePresetName;
+        presetBrowseBtn.setButtonText(concisePresetName);
+        presetBrowseBtn.setTooltip("Open APEX Preset Suite — Current: " + activePresetName);
     }
 
     auto& apvts = proc.getAPVTS();
+
+    // Sync Easy/Expert toggle if DAW state reload changed proc.isSimpleMode()
+    const bool simpleNow = proc.isSimpleMode();
+    if (simpleView.isVisible() != simpleNow)
+        setSimpleMode(simpleNow);
+
+    // Event-driven repaint of bottom Super-Macro multiplier readouts when any macro knob moves
+    {
+        uint32_t mSig = 0;
+        static const char* kMIds[6] = { "mac_cleanup", "mac_warmth", "mac_comp", "mac_air", "mac_width", "mac_space" };
+        for (int m = 0; m < 6; ++m)
+            mSig = (mSig * 131u) ^ static_cast<uint32_t>(juce::roundToInt(apvts.getRawParameterValue(kMIds[m])->load() * 2.0f));
+        if (mSig != lastMacroSig)
+        {
+            lastMacroSig = mSig;
+            canvas.repaint(220, 850, 1190, 20);
+        }
+    }
+
+    if (simpleNow)
+    {
+        simpleView.tickAndRepaint();
+        return;
+    }
 
     if (activeTab == 0)
     {
@@ -1498,20 +1605,23 @@ void ApexVocalSuiteEditor::timerCallback()
     }
     else if (activeTab == 1)
     {
+        gateScope.tick();
         gateMeter.setValue(proc.getGateAttenDb());
-        gateMeter.setLabel((proc.getGateOpen() ? "OPEN " : "CLOSED ")
+        gateMeter.setLabel((proc.getGateHolding() ? "HOLD " : (proc.getGateOpen() ? "OPEN " : "CLOSED "))
                            + juce::String(static_cast<int>(std::round(proc.getGateInputDb()))) + "dB");
         proEqComp.tickSpectrumAndRepaint();
     }
     else if (activeTab == 2)
     {
         updateCompressorChameleonUI(false);
+        preScope.tick();
         preSatMeter.setValue(proc.getPreampSat());
         const auto preIn = static_cast<int>(std::round(proc.getPreampInputPeakDb()));
         const auto preOut = static_cast<int>(std::round(proc.getPreampOutputPeakDb()));
         preSatMeter.setLabel(proc.getPreampClipping()
                                  ? "CLIP " + juce::String(preOut) + "dB"
                                  : "DRV " + juce::String(preIn) + "/" + juce::String(preOut));
+        ds1Scope.tick();
         ds1Meter.setValue(proc.getDeEsser1GrDb());
         ds1Meter.setLabel("SIB " + juce::String(static_cast<int>(std::round(proc.getDeEsser1SibilanceDb()))) + "dB");
         const int rIdx = static_cast<int>(apvts.getRawParameterValue("fet_ratio")->load());
@@ -1560,9 +1670,15 @@ void ApexVocalSuiteEditor::timerCallback()
           | ((static_cast<uint32_t>(apvts.getRawParameterValue("meq_dip_freq")->load()) & 0xf) << 24)
           | ((static_cast<uint32_t>(apvts.getRawParameterValue("meq_hp_freq")->load()) & 0x7) << 28)
           | ((apvts.getRawParameterValue("meq_bypass")->load() > 0.5f ? 1u : 0u) << 31);
-        if (sig4 != lastPage4Sig)
+        static const char* kEqpIds[] = { "eqp_bypass", "eqp_lf_freq", "eqp_lf_boost", "eqp_lf_atten", "eqp_hf_freq",
+                                         "eqp_hf_boost", "eqp_hf_bw", "eqp_ha_freq", "eqp_ha_atten" };
+        uint32_t eqpSig = 2166136261u;
+        for (const char* id : kEqpIds)
+            eqpSig = (eqpSig ^ static_cast<uint32_t>(std::lround(apvts.getRawParameterValue(id)->load() * 100.0f))) * 16777619u;
+        if (sig4 != lastPage4Sig || eqpSig != lastEqpSig)
         {
             lastPage4Sig = sig4;
+            lastEqpSig = eqpSig;
             pages[4].repaint();
         }
     }
